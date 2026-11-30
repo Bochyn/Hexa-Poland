@@ -206,8 +206,13 @@ class WebSiteTests(unittest.TestCase):
 
     def test_content_sections(self):
         pl = self.o["plFull"]
-        for s in ("Budżet", "Firmy", "Sąsiedzi", "Źródła", "Podatek CIT jest krajowy", "≈&nbsp;8 912", "6 / 380", "8/380", "Zasady listy", "Tylko dodatni podatek.", "Rangi od 1 do 380.", "co najmniej: GUS nie", "miasto na prawach powiatu", "Mateusz Bochyński", "Proposition Studio", "https://github.com/Bochyn/Hexa-Poland"):
+        for s in ("Budżet", "Firmy", "Sąsiedzi", "Źródła", "Podatek CIT jest krajowy", "≈&nbsp;8 912", "6 / 380", "8/380", "Zasady listy", "Tylko dodatni podatek.", "Rangi od 1 do 380.", "co najmniej: GUS nie", "miasto na prawach powiatu", "Mateusz Bochyński", "https://github.com/Bochyn/Hexa-Poland"):
             self.assertIn(s, pl, s)
+        foot = pl[pl.index('<footer class="ft">'):]
+        for s in ('<a href="https://www.linkedin.com/in/mateusz-bochy%C5%84ski/" rel="noopener">LinkedIn</a>',
+                  '<a href="https://x.com/M8Mateusz" rel="noopener">X</a>'):
+            self.assertIn(s, foot, s)
+        self.assertNotIn("Proposition Studio", foot)
         self.assertIn('style="width:31.4%"', pl)
         self.assertIn("8,0%", pl)
         self.assertNotIn("#8", pl)

@@ -806,9 +806,10 @@ body.panel-open #lens-area { right: calc(394px + var(--sa-r) + var(--dock-right,
 .legal a:hover, .legal a:focus-visible { text-decoration-thickness: 2px; }
 @media (max-width: 700px) { .legal { display: block; white-space: normal; font-size: 11px; line-height: 13px; padding: 2px max(8px, var(--sa-r)) calc(2px + var(--sa-b)) max(8px, var(--sa-l)); }
 
-  .legal > span:first-child, .legal-role { display: none; } .legal-by { display: block; }
+  .legal > span:first-child { display: none; } .legal-by { display: block; }
 
   body.panel-open .legal, body.dock-open .legal { display: none; } }
+@media (max-width: 349px) { .legal-profiles { display: none; } }
 
 .finder-back { position: fixed; inset: 0; z-index: 80; display: flex; justify-content: center; align-items: flex-start; padding: 84px 12px 0; }
 .finder { position: relative; width: min(460px, 100%); padding: 20px 22px 18px; border-radius: 24px; background: var(--glass-fill-dense); -webkit-backdrop-filter: var(--glass-blur-dense); backdrop-filter: var(--glass-blur-dense); }
@@ -890,7 +891,7 @@ body.panel-open #lens-area { right: calc(394px + var(--sa-r) + var(--dock-right,
 }
 @media (max-height: 500px) and (pointer: coarse) {
   #minimap-wrap, .minimap-toggle { display: none !important; }
-  .legal > span:first-child, .legal-role { display: none; }
+  .legal > span:first-child { display: none; }
   .legal-by { margin-left: 0; }
 }
 

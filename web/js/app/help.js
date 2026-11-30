@@ -60,7 +60,7 @@ export function initHelp() {
     <p class="help-foot">${t("help.trace", { almanac: `<b>${esc(t("topbar.almanac"))}</b>` })}
       ${esc(t("help.code"))} <a href="${esc(REPO_URL)}" target="_blank" rel="noopener">${esc(REPO_URL.replace(/^https?:\/\//, ""))}</a> (${esc(t("help.license"))})</p>
     <p class="help-foot help-legal">${esc(t("legal.footer"))}</p>
-    <p class="help-foot help-by">${esc(t("app.byline"))} <a href="${esc(AUTHOR.url)}" target="_blank" rel="noopener">${esc(AUTHOR.name)}</a>, ${esc(AUTHOR.role)} <a href="${esc(AUTHOR.studioUrl)}" target="_blank" rel="noopener">${esc(AUTHOR.studio)}</a></p>`;
+    <p class="help-foot help-by">${esc(t("app.byline"))} <a href="${esc(AUTHOR.url)}" target="_blank" rel="noopener">${esc(AUTHOR.name)}</a>${AUTHOR.profiles.map((p) => ` · <a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.name)}</a>`).join("")}</p>`;
 
   const close = () => {
     if (modal.hidden) return;

@@ -81,7 +81,7 @@ const header = ({ lang, from, t, switchHref }) => `<header class="hd"><div>
 </div></header>`;
 
 const footer = ({ lang, from, t, switchHref }) => `<footer class="ft"><div class="wrap">
-<p>${e(t.author)} <a href="${e(AUTHOR.url)}" rel="noopener">${e(AUTHOR.name)}</a>, ${e(AUTHOR.role)} <a href="${e(AUTHOR.studioUrl)}" rel="noopener">${e(AUTHOR.studio)}</a></p>
+<p>${e(t.author)} <a href="${e(AUTHOR.url)}" rel="noopener">${e(AUTHOR.name)}</a>${AUTHOR.profiles.map((p) => ` · <a href="${e(p.url)}" rel="noopener">${e(p.name)}</a>`).join("")}</p>
 <p>${e(t.license)}</p>
 <nav><a href="${e(rel(from, homePath(lang)))}">${e(t.home)}</a> <a href="${e(rel(from, indexPath(lang)))}">${e(t.index)}</a> <a href="${e(REPO_URL)}" rel="noopener">GitHub</a> <a href="${e(switchHref)}" hreflang="${otherLang(lang)}" lang="${otherLang(lang)}">${e(t.otherLang)}</a></nav>
 </div></footer>`;
