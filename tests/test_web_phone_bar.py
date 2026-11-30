@@ -51,10 +51,11 @@ class PhoneBarTests(unittest.TestCase):
         self.assertRegex(phone_block(), r"\.yields \{ display: none; \}")
 
     def test_phone_footer_is_links_only_and_help_keeps_the_disclaimer(self):
-        self.assertRegex(phone_block() + CSS, r"\.legal > span:first-child, \.legal-role \{ display: none; \}")
+        self.assertRegex(phone_block() + CSS, r"\.legal > span:first-child \{ display: none; \}")
         self.assertIn('t("legal.footer")', HELP)
         self.assertIn('data-i18n="legal.footer"', HTML)
-        self.assertIn('class="legal-role"', HTML)
+        self.assertIn("@media (max-width: 349px) { .legal-profiles { display: none; } }", CSS)
+        self.assertIn('class="legal-profiles"', HTML)
 
 
 if __name__ == "__main__":

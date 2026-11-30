@@ -4,5 +4,8 @@ export const AUTHOR = {
   url: "https://mateuszbochynski.com",
   role: "Founder & Creator of",
   studio: "Proposition Studio",
-  studioUrl: "https://propositionstudio.com",
+  profiles: [
+    { name: "LinkedIn", url: "https://www.linkedin.com/in/mateusz-bochy%C5%84ski/" },
+    { name: "X", url: "https://x.com/M8Mateusz" },
+  ],
 };

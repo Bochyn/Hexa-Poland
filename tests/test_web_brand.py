@@ -75,6 +75,22 @@ class WebBrandTests(unittest.TestCase):
         self.assertEqual(re.findall(r'href="([^"]+)"', m.group(1)), ["powiaty/", "en/counties/"])
         self.assertNotRegex(m.group(1), r"<script|style=")
 
+    def test_author_line_links_the_profiles_and_names_no_studio(self):
+        r = subprocess.run(["node", "--input-type=module", "-e",
+                            'import { AUTHOR } from "./web/js/brand.js"; console.log(JSON.stringify(AUTHOR));'],
+                           cwd=ROOT, capture_output=True, text=True, check=True)
+        author = json.loads(r.stdout)
+        self.assertEqual([p["name"] for p in author["profiles"]], ["LinkedIn", "X"])
+        html = (ROOT / "web/index.html").read_text(encoding="utf-8")
+        legal = re.search(r'<p id="legal".*?</p>', html, re.S).group(0)
+        self.assertIn(f'<a href="{author["url"]}" target="_blank" rel="noopener">{author["name"]}</a>', legal)
+        for p in author["profiles"]:
+            self.assertIn(f'<a href="{p["url"]}" target="_blank" rel="noopener">{p["name"]}</a>', legal)
+        self.assertNotIn(author["studio"], legal)
+        help_js = (ROOT / "web/js/app/help.js").read_text(encoding="utf-8")
+        self.assertIn("AUTHOR.profiles.map", help_js)
+        self.assertNotIn("AUTHOR.studio", help_js)
+
     def test_old_name_is_gone(self):
         for lang in ("pl", "en"):
             for k, v in self.d[lang].items():
