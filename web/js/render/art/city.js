@@ -1,95 +1,40 @@
-// City-tile art: the city-centre hex (a village, or a pseudo-isometric street grid that grows from a small town into
-// a dense skyline), the capital's domed landmark, the small marker used for cities when hexes are too small for a
-// tile, and the suburban-fringe art that terrain.js can stamp on urban cells.
-//
-// Interface (used by render/map.js, render/art/terrain.js and web/dev/gallery.js):
-//
-//   cityTileVisible(city, Rpx) → bool     is the city drawn at all at this zoom (small towns vanish zoomed out)
-//   cityIsDot(city, Rpx) → bool           drawn as a dot (true) or as a full tile (false)
-//   cityClass(population) → {id, ...}     size class: village, town, city, metropolis, megalopolis
-//   metroSpill(w) → Map(cell → pseudo-city)  urban neighbours of 1.5M+ metros drawn as smaller city tiles (map.js);
-//                                         terrain.js leaves them bare like real city cells
-//   drawCityTile(ctx, city, x, y, R, {Rpx, s, lod, selected, stateColor, seed})
-//     ctx        2D context in WORLD transform (km; s css px per km applied)
-//     city       a cities.json record (uses population, capital/id via world.js isCapital)
-//     x, y, R    hex centre and radius in km
-//     Rpx        hex radius in css px; s css px per km; lod "far"|"mid"|"near"|"close" (optional)
-//     selected   true for the selected city; the selection ring itself is drawn by render/map.js drawOverlay
-//     stateColor [r, g, b] of the owning state (rim, accent roofs, crowns, steeples, water towers, dot)
-//     seed       per-city integer for deterministic variation (map.js passes city.cell)
-//   Draws a dot or a tile according to cityIsDot(); the caller checks cityTileVisible() first.
-//   SUBURB_ART = {ground, build}: sprite definitions {box, paint(g, upx, v, kind)} in R units (1 unit = the hex
-//     radius, kind "" or "small"), the same shape as terrain.js SPRITES entries: ground = lawn, cul-de-sac roads,
-//     a parking lot or a school field; build = rows of houses, tree clumps, a strip mall or a school.
-//
-// How a city tile is made:
-//   village      6-10 houses along one or two country roads, a church with a steeple or a water tower, garden
-//                trees and a few crop fields around it, straight on the terrain (no paving), within ~45% of the hex.
-//   town+        the hex gets a lawn base; the built-up area is a paved pad (an asphalt street grid with a lighter
-//                kerb and a short soft feather) made of iso blocks packed edge to edge. Each block has a sidewalk
-//                and becomes: core (a podium filling the block with one or two towers), mid-rise (1, 2 or 4 parcels
-//                of packed buildings), residential (a lawn block with houses at its corners and a tree), a park
-//                (paths, trees, a pond), a plaza (fountain) or a civic church. Bigger classes have smaller blocks,
-//                a bigger pad and taller towers; outside the pad the hex has scattered houses and trees.
-//   Buildings are boxes with a lit top, a half-lit south-west face and a shaded south-east face (light from the
-//   upper left), cast shadows to the lower right (one fill, so overlaps don't darken twice), gable roofs, set-backs,
-//   crowns in the state colour, a spire on the tallest tower, windows at close zoom. The capital gets a domed
-//   capitol on a stone plaza at the head of a tree-lined mall with an obelisk, and a low skyline around it.
-//
-// Every tile is painted once into an offscreen sprite keyed by (city seed, class, colour, capital, zoom bucket,
-// device scale) and blitted with drawImage afterwards; an LRU with a pixel budget bounds the memory. Close-zoom tiles
-// (over 220 device px of hex radius) have their own smaller LRU; past 480 px they are painted directly.
 import { hash01 } from "../../hex.js";
-import { css, mix, shade } from "../../color.js";
+import { css, mix, parseHex, shade } from "../../color.js";
+import { MAP, SLATE_LIGHT } from "../../palette.js";
 import { isCapital } from "../../world.js";
-import { COVER } from "../../terrain.js";
+import { popRank } from "../../country.js";
 import { lodFor } from "./lod.js";
 import { rng } from "./sprites.js";
 
-/** Cities draw as a dot (on top of the terrain) rather than a full tile when hexes are small. */
 export const cityIsDot = (city, Rpx) =>
-  Rpx < 9 || (Rpx < 18 && city.population < 2.5e5) || (Rpx < 26 && city.population < 1e5);
+  Rpx < 9 || (Rpx < 18 && popRank(city) > 150) || (Rpx < 26 && popRank(city) > 300);
 
-// --- metro spill ----------------------------------------------------------------------------------------------
-const SPILL_MIN_POP = 1.5e6;
-const spills = new WeakMap(); // world → Map(cell → pseudo-city)
-/** Neighbour hexes of big metros drawn as smaller city tiles: 1 for 1.5M+, 2 for 5M+, the most developed urban ones. */
+const spills = new WeakMap();
+export function footprintSpill(cities, uf, blocked) {
+  const out = new Map();
+  for (const city of cities) {
+    const fp = city.footprint;
+    if (!fp || fp.length < 2) continue;
+    const own = Math.max(uf[city.cell] || 0, 1);
+    for (const j of fp) {
+      if (j === city.cell || !(uf[j] > 0) || out.has(j) || blocked(j)) continue;
+      const pop = Math.min(city.population * 0.5, Math.max(city.population * 0.5 * (uf[j] / own), 0));
+      out.set(j, { id: `spill-${j}`, name: city.name, capital: false, of: city, population: Math.max(pop, 1.5e5) });
+    }
+  }
+  return out;
+}
 export function metroSpill(w) {
   let out = spills.get(w);
   if (out) return out;
-  out = new Map();
-  const { grid } = w, dev = w.pct?.developed;
-  for (const [cell, city] of w.cityByCell) {
-    if (!(city.population >= SPILL_MIN_POP)) continue;
-    const cand = [];
-    for (let d = 0; d < 6; d++) {
-      const j = grid.neighbour(cell, d);
-      if (j < 0 || w.water[j] || w.cityByCell.has(j) || out.has(j) || w.cover[j] !== COVER.URBAN) continue;
-      cand.push([j, dev ? dev[j] || 0 : 50]);
-    }
-    cand.sort((a, b) => b[1] - a[1]);
-    const n = city.population >= 5e6 ? 2 : 1;
-    cand.slice(0, n).forEach(([j], k) => {
-      out.set(j, { id: `spill-${j}`, name: city.name, capital: false, of: city, population: (city.population >= 5e6 ? 9e5 : 5e5) / (k + 1) });
-    });
-  }
+  const uf = w.pct?.urban_fabric || [];
+  out = footprintSpill([...w.cityByCell.values()], uf, (j) => w.water[j] || w.cityByCell.has(j) || w.raw.owner[j] < 0);
   spills.set(w, out);
   return out;
 }
 
-/** Zoomed far out only the big cities show at all. */
-export const cityTileVisible = (city, Rpx) => !(Rpx < 9 && city.population < (Rpx < 6 ? 1e6 : 2.5e5));
+export const cityTileVisible = (city, Rpx) => !(Rpx < 9 && popRank(city) > (Rpx < 6 ? 12 : 60));
 
-// --- size classes --------------------------------------------------------------------------------------------------
-//   extent   how far (hex apothem = 1) the paved pad reaches
-//   lot      block pitch in R at full zoom (never smaller than LOT_MIN_PX css px)
-//   core     centrality (0 edge … 1 centre) above which blocks get towers; mid likewise for mid-rise blocks
-//   height   tallest tower in R
-//   park     share of blocks that are parks
-//   ragged   chance that an outer block is left out (an irregular edge)
-//   grey     how grey the lawn base of the hex is (0 green … 1 concrete)
-//   fringe   houses and trees on the unpaved rest of the hex
-//   civic    one block becomes a church / meeting house
 export const CITY_CLASSES = [
   { id: "village", min: 0, village: true },
   { id: "town", min: 1.5e5, extent: 0.66, lot: 0.2, core: 0.9, mid: 0.55, height: 0.2, park: 0.05, ragged: 0.4, grey: 0.08, fringe: true, civic: true },
@@ -105,25 +50,24 @@ export function cityClass(population) {
   return c;
 }
 
-// --- palette -------------------------------------------------------------------------------------------------------
+const ACCENT = parseHex(SLATE_LIGHT);
+
 const P = {
-  asphalt: [74, 72, 70], kerb: [182, 176, 160], walk: [196, 190, 174], concrete: [168, 162, 148],
-  lawn: [118, 150, 80], lawnBlock: [128, 160, 88], park: [96, 146, 70], path: [218, 208, 176],
-  plaza: [204, 194, 168], plazaInner: [224, 216, 194], pond: [92, 160, 206],
-  tree: [60, 108, 50], treeMid: [82, 132, 60], treeLit: [128, 170, 82], conifer: [44, 88, 54],
-  field: [[214, 186, 104], [176, 178, 86], [196, 160, 92], [150, 172, 80]],
-  road: [196, 186, 160], roadEdge: [92, 84, 70],
-  walls: [[236, 226, 204], [242, 238, 228], [218, 200, 164], [226, 214, 190], [214, 222, 226]],
-  roofs: [[170, 78, 56], [124, 82, 60], [92, 98, 112], [184, 110, 66], [70, 82, 100]],
-  stone: [[208, 196, 172], [188, 178, 160], [168, 98, 74], [196, 188, 176], [150, 118, 96]],
-  glass: [[118, 160, 190], [96, 128, 158], [150, 178, 196], [196, 170, 112], [128, 170, 176]],
-  marble: [240, 236, 224], dome: [246, 244, 236], white: [244, 240, 230],
+  asphalt: [195, 195, 195], kerb: [238, 238, 238], walk: [244, 244, 244], concrete: [232, 232, 232],
+  lawn: [220, 220, 220], lawnBlock: [224, 224, 224], park: [216, 216, 216], path: [251, 251, 251],
+  plaza: [246, 246, 246], plazaInner: [255, 255, 255], pond: [225, 225, 225],
+  tree: [201, 201, 201], treeMid: [210, 210, 210], treeLit: [226, 226, 226], conifer: [195, 195, 195],
+  field: [[242, 242, 242], [234, 234, 234], [233, 233, 233], [230, 230, 230]],
+  road: [242, 242, 242], roadEdge: [200, 200, 200],
+  walls: [[255, 255, 255], [255, 255, 255], [249, 249, 249], [254, 254, 254], [255, 255, 255]],
+  roofs: [[208, 208, 208], [203, 203, 203], [206, 206, 206], [218, 218, 218], [198, 198, 198]],
+  stone: [[247, 247, 247], [239, 239, 239], [213, 213, 213], [244, 244, 244], [217, 217, 217]],
+  glass: [[228, 228, 228], [216, 216, 216], [236, 236, 236], [236, 236, 236], [231, 231, 231]],
+  marble: [255, 255, 255], dome: [255, 255, 255], white: [255, 255, 255],
 };
 
-// --- geometry ------------------------------------------------------------------------------------------------------
-// Iso ground axes (screen units per km along each axis); the up vector is (0, -1).
 const AX = 0.866, AY = 0.5;
-const iso = (u, v) => [(u - v) * AX, (u + v) * AY]; // ground (u along A, v along B) → screen offset
+const iso = (u, v) => [(u - v) * AX, (u + v) * AY];
 const CORNERS = [0, 1, 2, 3, 4, 5].map((k) => {
   const a = ((60 * k - 30) * Math.PI) / 180;
   return [Math.cos(a), Math.sin(a)];
@@ -134,17 +78,15 @@ function hexPath(ctx, x, y, R, f) {
   for (let k = 1; k < 6; k++) ctx.lineTo(x + R * CORNERS[k][0] * f, y + R * CORNERS[k][1] * f);
   ctx.closePath();
 }
-/** Pointy-top hex "radius" of an offset, as a fraction of the apothem (1 on the flat sides). */
 const hexRho = (x, y, R) => Math.max(Math.abs(x), 0.5 * Math.abs(x) + 0.866 * Math.abs(y)) / (0.866 * R);
 
-/** Footprint corners [N, E, S, W] of a lot/box centred at screen (x, y) with half sizes a (along A), b (along B). */
 function foot(x, y, a, b) {
   const [ax, ay] = iso(a, 0), [bx, by] = iso(0, b);
   return [
-    [x - ax - bx, y - ay - by], // N (back)
-    [x + ax - bx, y + ay - by], // E
-    [x + ax + bx, y + ay + by], // S (front)
-    [x - ax + bx, y - ay + by], // W
+    [x - ax - bx, y - ay - by],
+    [x + ax - bx, y + ay - by],
+    [x + ax + bx, y + ay + by],
+    [x - ax + bx, y - ay + by],
   ];
 }
 const up = (p, h) => [p[0], p[1] - h];
@@ -159,7 +101,6 @@ function fillPoly(g, pts, style) {
   g.fillStyle = style;
   g.fill();
 }
-// Convex hull (monotone chain) for shadows.
 function hull(pts) {
   const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
@@ -175,11 +116,9 @@ function hull(pts) {
   }
   return lo.slice(0, -1).concat(hi.slice(0, -1));
 }
-/** Shadow polygon of a box of height h on footprint F (light from the upper left, so cast to the lower right). */
 const shadowOf = (F, h) => hull(F.concat(F.map((p) => [p[0] + h * 0.62, p[1] + h * 0.26])));
 const pick = (arr, t) => arr[Math.min(arr.length - 1, Math.floor(t * arr.length))];
 
-/** A gabled house body on footprint F: walls of height hw, roof rise hr; ridge along A (along = 0) or B (1). */
 function gable(g, F, hw, hr, wall, roof, along, lineW) {
   const [N, E, S, W] = F;
   const [Nt, Et, St, Wt] = F.map((p) => up(p, hw));
@@ -189,9 +128,9 @@ function gable(g, F, hw, hr, wall, roof, along, lineW) {
   const rLit = css(shade(roof, 0.14)), rDark = css(shade(roof, -0.28)), rBack = css(shade(roof, 0.26));
   if (along === 0) {
     const r0 = up([(Nt[0] + Wt[0]) / 2, (Nt[1] + Wt[1]) / 2], hr), r1 = up([(Et[0] + St[0]) / 2, (Et[1] + St[1]) / 2], hr);
-    fillPoly(g, [Nt, Et, r1, r0], rBack); // back slope (faces NE, catches the light from above)
-    fillPoly(g, [St, Et, r1], dark); // gable end on the SE face
-    fillPoly(g, [Wt, St, r1, r0], rLit); // front slope
+    fillPoly(g, [Nt, Et, r1, r0], rBack);
+    fillPoly(g, [St, Et, r1], dark);
+    fillPoly(g, [Wt, St, r1, r0], rLit);
     if (lineW) {
       g.beginPath();
       g.moveTo(r0[0], r0[1]);
@@ -202,7 +141,7 @@ function gable(g, F, hw, hr, wall, roof, along, lineW) {
     }
   } else {
     const r0 = up([(Nt[0] + Et[0]) / 2, (Nt[1] + Et[1]) / 2], hr), r1 = up([(Wt[0] + St[0]) / 2, (Wt[1] + St[1]) / 2], hr);
-    fillPoly(g, [Wt, St, r1], lit); // gable end on the SW face
+    fillPoly(g, [Wt, St, r1], lit);
     fillPoly(g, [Nt, Wt, r1, r0], rBack);
     fillPoly(g, [Et, St, r1, r0], rDark);
     if (lineW) {
@@ -217,18 +156,17 @@ function gable(g, F, hw, hr, wall, roof, along, lineW) {
   if (lineW) {
     g.beginPath();
     poly(g, [W, Wt, Nt, Et, E, S]);
-    g.strokeStyle = "rgba(40,28,18,.35)";
+    g.strokeStyle = "rgba(181,181,181,.35)";
     g.lineWidth = lineW;
     g.stroke();
   }
 }
 
-/** A round deciduous tree (trunk, dark underside, mid canopy, lit crown) or a two-tier conifer; base at (x, y). */
 function treeShape(g, x, y, r, conifer, shadowToo = true) {
   if (shadowToo) {
     g.beginPath();
     g.ellipse(x + r * 0.6, y + r * 0.1, r * 1.05, r * 0.5, 0, 0, Math.PI * 2);
-    g.fillStyle = "rgba(20,30,10,.26)";
+    g.fillStyle = "rgba(181,181,181,.26)";
     g.fill();
   }
   if (conifer) {
@@ -265,33 +203,27 @@ function treeShape(g, x, y, r, conifer, shadowToo = true) {
   g.fill();
 }
 
-// --- painter -------------------------------------------------------------------------------------------------------
-// A painter draws in km around the hex centre (0, 0) into context g. `px(n)` converts css px to km.
-
 class Painter {
   constructor(g, R, sCss, dev, detail, accent) {
     this.g = g;
     this.R = R;
-    this.s = sCss; // css px per km (bucketed)
-    this.dev = dev; // device px per km of the target (for shadowBlur)
-    this.detail = detail; // 0 mid, 1 near, 2 close
+    this.s = sCss;
+    this.dev = dev;
+    this.detail = detail;
     this.accent = accent;
     this.shadows = new Path2D();
   }
   px(n) {
     return n / this.s;
   }
-  /** Ground shadow of a box (cast to the lower right). */
   shadow(F, h) {
     poly(this.shadows, shadowOf(F, h));
   }
-  /** A box on footprint F (from foot()), from height z0 to z0 + h. Colours: base [r,g,b]. */
   box(F, z0, h, base, { glass = false, outline = true, top = null } = {}) {
     const g = this.g;
     const [N, E, S, W] = F.map((p) => up(p, z0));
     const [Nt, Et, St, Wt] = [N, E, S, W].map((p) => up(p, h));
     const lit = base, dark = shade(base, glass ? -0.38 : -0.34), topC = top || shade(base, 0.2);
-    // South-west face (half lit) and south-east face (shaded), with a gentle vertical gradient on taller boxes.
     if (h > this.px(6)) {
       const gr = g.createLinearGradient(0, Wt[1], 0, W[1]);
       gr.addColorStop(0, css(shade(lit, glass ? 0.16 : 0.06)));
@@ -308,35 +240,33 @@ class Painter {
     fillPoly(g, [Nt, Et, St, Wt], css(topC));
     if (outline && this.detail >= 1) {
       g.lineJoin = "round";
-      // crisp lit edges: the front vertical edge and the top's front edges
       g.beginPath();
       g.moveTo(Wt[0], Wt[1]);
       g.lineTo(St[0], St[1]);
       g.lineTo(Et[0], Et[1]);
       g.moveTo(St[0], St[1]);
       g.lineTo(S[0], S[1]);
-      g.strokeStyle = "rgba(255,250,235,.35)";
+      g.strokeStyle = "rgba(255,255,255,.35)";
       g.lineWidth = this.px(0.6);
       g.stroke();
       g.beginPath();
       poly(g, [W, Wt, Nt, Et, E, S]);
-      g.strokeStyle = "rgba(28,22,16,.45)";
+      g.strokeStyle = "rgba(181,181,181,.45)";
       g.lineWidth = this.px(0.6);
       g.stroke();
     }
     return { N: Nt, E: Et, S: St, W: Wt, base: [N, E, S, W] };
   }
-  /** Rows of windows on both visible faces of a box placed with box(). */
   windows(F, z0, h, glass) {
-    if (this.detail < 2) return;
+    if (this.detail < 2 || this.g === NULL_CTX) return;
     const g = this.g;
     const floor = Math.max(this.px(3.2), this.R * 0.022);
     const nf = Math.floor((h - floor * 0.6) / floor);
     if (nf < 1) return;
     const [, E, S, W] = F.map((p) => up(p, z0));
     const faces = [
-      [W, S, glass ? "rgba(225,240,250,.42)" : "rgba(70,78,92,.55)"],
-      [S, E, glass ? "rgba(160,200,230,.22)" : "rgba(30,34,44,.5)"],
+      [W, S, glass ? "rgba(255,255,255,.42)" : "rgba(197,197,197,.55)"],
+      [S, E, glass ? "rgba(244,244,244,.22)" : "rgba(181,181,181,.5)"],
     ];
     for (const [a, b, style] of faces) {
       const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -355,7 +285,6 @@ class Painter {
       g.fill(path);
     }
   }
-  /** A small house with a gable roof; `along` = 0 ridge along A, 1 along B. */
   house(x, y, a, b, wall, roof, along) {
     const hw = Math.max(this.R * 0.03, this.px(2)), hr = Math.max(this.R * 0.026, this.px(1.6));
     const F = foot(x, y, a, b);
@@ -365,7 +294,6 @@ class Painter {
   tree(x, y, r, conifer = false) {
     treeShape(this.g, x, y, r, conifer);
   }
-  /** Feathered fill: a soft dark halo of `blur` km around path P, then P itself. */
   feather(P, style, blur, haloStyle) {
     const g = this.g;
     g.save();
@@ -377,17 +305,13 @@ class Painter {
   }
 }
 
-// --- landmarks -----------------------------------------------------------------------------------------------------
-
-/** A white church with a gabled nave along A and a steeple at its front (lower right) end. */
 function drawChurch(p, x, y, sz, accent) {
   const g = p.g;
-  const roof = mix([88, 92, 104], accent, 0.35);
+  const roof = mix([203, 203, 203], accent, 0.35);
   const F = foot(x, y, sz, sz * 0.55);
   const hw = sz * 0.62;
   p.shadow(F, hw + sz * 0.4);
   gable(g, F, hw, sz * 0.48, P.white, roof, 0, p.detail >= 1 ? p.px(0.5) : 0);
-  // steeple: a square tower, a belfry band and a spire in the state colour, a gold finial
   const [tx, ty] = iso(sz * 0.95, 0);
   const t = sz * 0.3, th = sz * 1.55, sh = sz * 1.15;
   const Ft = foot(x + tx, y + ty, t, t);
@@ -396,41 +320,39 @@ function drawChurch(p, x, y, sz, accent) {
   if (p.detail >= 1) {
     const [, E, S, W] = Ft.map((q) => up(q, th * 0.72));
     const bh = th * 0.14;
-    fillPoly(g, [W, S, up(S, bh), up(W, bh)], "rgba(60,52,44,.7)");
-    fillPoly(g, [S, E, up(E, bh), up(S, bh)], "rgba(30,26,22,.75)");
+    fillPoly(g, [W, S, up(S, bh), up(W, bh)], "rgba(187,187,187,.7)");
+    fillPoly(g, [S, E, up(E, bh), up(S, bh)], "rgba(181,181,181,.75)");
   }
   const tip = [x + tx, y + ty - th - sh];
   fillPoly(g, [top.W, top.S, tip], css(shade(accent, 0.12)));
   fillPoly(g, [top.S, top.E, tip], css(shade(accent, -0.3)));
   g.beginPath();
   g.arc(tip[0], tip[1], Math.max(p.px(0.7), sz * 0.07), 0, Math.PI * 2);
-  g.fillStyle = "#f0d27a";
+  g.fillStyle = "#fcfcfc";
   g.fill();
 }
 
-/** A water tower: four legs, a white tank with a band in the state colour and a conical cap. */
 function drawWaterTower(p, x, y, sz, accent) {
   const g = p.g;
   const z = sz * 1.9, rx = sz * 0.62, ry = rx * 0.5, th = sz * 0.7;
   g.beginPath();
   g.ellipse(x + z * 0.5, y + z * 0.2, rx * 1.1, ry * 0.9, 0, 0, Math.PI * 2);
-  g.fillStyle = "rgba(22,18,12,.22)";
+  g.fillStyle = "rgba(181,181,181,.22)";
   g.fill();
-  // legs (back pair darker)
   const lw = Math.max(p.px(0.7), sz * 0.07);
   for (const [lx, ly, a] of [[-0.45, -0.18, 0.55], [0.45, -0.18, 0.55], [-0.5, 0.2, 0.9], [0.5, 0.2, 0.9]]) {
     g.beginPath();
     g.moveTo(x + lx * rx, y + ly * rx);
     g.lineTo(x + lx * rx * 0.55, y - z + ly * ry * 0.5);
-    g.strokeStyle = `rgba(70,74,80,${a})`;
+    g.strokeStyle = `rgba(196,196,196,${a})`;
     g.lineWidth = lw;
     g.stroke();
   }
   const cy = y - z;
   const body = g.createLinearGradient(x - rx, 0, x + rx, 0);
-  body.addColorStop(0, "#fbfaf6");
-  body.addColorStop(0.5, "#e6e4de");
-  body.addColorStop(1, "#9c9a96");
+  body.addColorStop(0, "#ffffff");
+  body.addColorStop(0.5, "#ffffff");
+  body.addColorStop(1, "#e5e5e5");
   g.beginPath();
   g.ellipse(x, cy, rx, ry, 0, 0, Math.PI);
   g.lineTo(x - rx, cy - th);
@@ -438,7 +360,6 @@ function drawWaterTower(p, x, y, sz, accent) {
   g.closePath();
   g.fillStyle = body;
   g.fill();
-  // band in the state colour
   const b0 = cy - th * 0.38, bh = th * 0.28;
   g.beginPath();
   g.ellipse(x, b0, rx, ry, 0, 0, Math.PI);
@@ -447,12 +368,11 @@ function drawWaterTower(p, x, y, sz, accent) {
   g.closePath();
   g.fillStyle = css(accent);
   g.fill();
-  // cap
   g.beginPath();
   g.ellipse(x, cy - th, rx, ry, 0, 0, Math.PI);
   g.lineTo(x, cy - th - sz * 0.55);
   g.closePath();
-  g.fillStyle = "#d2d0ca";
+  g.fillStyle = "#fbfbfb";
   g.fill();
   g.beginPath();
   g.moveTo(x - rx, cy - th);
@@ -463,21 +383,17 @@ function drawWaterTower(p, x, y, sz, accent) {
   g.fill();
 }
 
-// --- village -------------------------------------------------------------------------------------------------------
-
-/** A village: one or two country roads, 6-10 houses along them, a landmark, garden trees and fields around. */
 function paintVillage(p, seed, accent, Rpx) {
   const g = p.g, R = p.R;
   const r = rng(seed * 7919 + 101);
   const roadW = Math.max(R * 0.05, p.px(2.6)), roadIn = Math.max(R * 0.03, p.px(1.4));
-  const hs = Math.max(R * 0.048, p.px(2.6)); // house half size
-  const S = hs * 2.35; // spacing along a road
+  const hs = Math.max(R * 0.048, p.px(2.6));
+  const S = hs * 2.35;
   const side = roadW / 2 + hs * 0.9 + Math.max(R * 0.012, p.px(0.8));
-  const v0 = (r() - 0.5) * 0.08 * R; // main road along A at v = v0
-  const cross = r() < 0.7 ? { u: (r() - 0.5) * 0.2 * R, v1: (0.26 + r() * 0.12) * R } : null; // road along B at u
+  const v0 = (r() - 0.5) * 0.08 * R;
+  const cross = r() < 0.7 ? { u: (r() - 0.5) * 0.2 * R, v1: (0.26 + r() * 0.12) * R } : null;
   const nHouses = Rpx < 34 ? 6 : Rpx < 56 ? 8 : 10;
 
-  // House spots along the roads, nearest the crossroads first (a compact cluster).
   const spots = [];
   const cu = cross ? cross.u : 0;
   for (let u = -0.44 * R; u <= 0.44 * R; u += S) {
@@ -493,7 +409,6 @@ function paintVillage(p, seed, accent, Rpx) {
   for (const sp of spots) sp.d = Math.hypot(sp.u - cu, sp.v - v0) * (0.8 + r() * 0.4);
   spots.sort((a, b) => a.d - b.d);
 
-  // The landmark sits behind the main road near the crossroads; spots too close to it are dropped.
   const church = r() < 0.62;
   const lm = { u: cu + S * 1.1, v: v0 - side - hs * (church ? 0.5 : 0.2) };
   const free = spots.filter((sp) => Math.hypot(sp.u - lm.u, sp.v - lm.v) > hs * 3.2);
@@ -510,7 +425,6 @@ function paintVillage(p, seed, accent, Rpx) {
     const [x, y] = iso(lm.u, lm.v);
     items.push({ y, draw: () => (church ? drawChurch(p, x, y, hs * 1.35, accent) : drawWaterTower(p, x, y, hs * 1.1, accent)) });
   }
-  // Garden trees between and behind the houses, away from the roads and the buildings.
   const roadDist = (u, v) => Math.min(Math.abs(v - v0), cross && Math.abs(v) <= cross.v1 + S ? Math.abs(u - cross.u) : Infinity);
   const nTrees = 7 + Math.floor(r() * 4);
   const treeR = Math.max(R * 0.042, p.px(2.2));
@@ -528,7 +442,6 @@ function paintVillage(p, seed, accent, Rpx) {
     k++;
   }
 
-  // Fields (near+): a few striped patches in the outer ring, away from the main road.
   if (p.detail >= 1) {
     const nF = 3 + Math.floor(r() * 2);
     for (let k = 0, tries = 0; k < nF && tries < 30; tries++) {
@@ -542,7 +455,6 @@ function paintVillage(p, seed, accent, Rpx) {
       placed.push([u, v]);
       const col = pick(P.field, r());
       fillPoly(g, F, css(col, 0.9));
-      // furrows along the long side
       g.beginPath();
       const [N, E, S2, W] = F;
       const nS = Math.max(3, Math.round((fb * 2 * p.s) / 2.4));
@@ -556,21 +468,19 @@ function paintVillage(p, seed, accent, Rpx) {
       g.stroke();
       g.beginPath();
       poly(g, F);
-      g.strokeStyle = "rgba(70,60,30,.35)";
+      g.strokeStyle = "rgba(190,190,190,.35)";
       g.lineWidth = p.px(0.6);
       g.stroke();
     }
   }
 
-  // A warm, light patch of trodden ground under the houses (lighter, not a dark vignette).
   const [gx, gy] = iso(cu, v0);
   const gr = g.createRadialGradient(gx, gy, 0, gx, gy, R * 0.5);
-  gr.addColorStop(0, "rgba(236,226,186,.2)");
-  gr.addColorStop(1, "rgba(236,226,186,0)");
+  gr.addColorStop(0, "rgba(255,255,255,.2)");
+  gr.addColorStop(1, "rgba(255,255,255,0)");
   g.fillStyle = gr;
   g.fillRect(gx - R * 0.5, gy - R * 0.5, R, R);
 
-  // Roads: the main road runs on to the hex edge (fading), the cross road stops in the village.
   const road = new Path2D();
   const [m0x, m0y] = iso(-0.6 * R, v0), [m1x, m1y] = iso(0.6 * R, v0);
   road.moveTo(m0x, m0y);
@@ -598,10 +508,6 @@ function paintVillage(p, seed, accent, Rpx) {
   return items;
 }
 
-// --- street-grid layout ----------------------------------------------------------------------------------------------
-
-/** Blocks of the tile: {L (pitch), sw (street width), bh (block half size), lots: [{x, y, u, v, c, id, type}],
- *  fringe: [{x, y, id}]} (km). */
 function gridLayout(cls, seed, R, Rpx, capital) {
   const L = Math.max(cls.lot * R, (LOT_MIN_PX / Rpx) * R);
   const sw = Math.max(L * 0.19, (1.3 / Rpx) * R);
@@ -626,7 +532,6 @@ function gridLayout(cls, seed, R, Rpx, capital) {
       }
     }
   }
-  // Types: towers in the core, mid-rise around it, houses at the edge; a park, a plaza, a civic building.
   const free = lots.filter((l) => !l.type);
   const best = (ok, salt) => {
     let b = null, bv = -1;
@@ -659,10 +564,8 @@ function gridLayout(cls, seed, R, Rpx, capital) {
   return { L, sw, half, bh, lots, fringe };
 }
 
-// --- the capitol complex ---------------------------------------------------------------------------------------
-
 function capitolExtent(R, Rpx) {
-  const q = R * 0.1 * Math.max(1, Math.min(1.5, 26 / Rpx)); // grows a bit when zoomed out, to stay legible
+  const q = R * 0.1 * Math.max(1, Math.min(1.5, 26 / Rpx));
   return { q, half: q * 2.9, mallFrom: q * 2.9, mallTo: Math.min(R * 0.78, q * 8.5), mallHalf: q * 1.05 };
 }
 function reservedByCapitol(u, v, L, C) {
@@ -674,10 +577,8 @@ function reservedByCapitol(u, v, L, C) {
 
 function paintCapitolGround(p, C) {
   const g = p.g;
-  // stone plaza
   fillPoly(g, foot(0, 0, C.half, C.half), css(P.plaza));
   fillPoly(g, foot(0, 0, C.half * 0.82, C.half * 0.82), css(P.plazaInner));
-  // the mall: lawn with two gravel walks and rows of trees
   const mu = (C.mallFrom + C.mallTo) / 2, mh = (C.mallTo - C.mallFrom) / 2;
   const [mx, my] = iso(mu, 0);
   fillPoly(g, foot(mx, my, mh, C.mallHalf), css(P.lawn));
@@ -691,17 +592,14 @@ function paintCapitolGround(p, C) {
       g.lineWidth = Math.max(p.px(1), C.q * 0.12);
       g.stroke();
     }
-    // reflecting pool near the far end
     const [rx, ry] = iso(C.mallTo - C.q * 1.6, 0);
-    fillPoly(g, foot(rx, ry, C.q * 0.9, C.q * 0.22), "rgba(110,170,210,.95)");
+    fillPoly(g, foot(rx, ry, C.q * 0.9, C.q * 0.22), "rgba(230,230,230,.95)");
   }
 }
 
-/** Items to draw in depth order for the capitol complex: [{y, draw()}]. */
 function capitolItems(p, C) {
   const items = [];
   const q = C.q;
-  // tree rows along the mall
   if (p.detail >= 1) {
     const nT = Math.max(2, Math.floor((C.mallTo - C.mallFrom - q) / Math.max(q * 0.9, p.px(5))));
     for (let k = 0; k <= nT; k++) {
@@ -712,7 +610,6 @@ function capitolItems(p, C) {
       }
     }
   }
-  // the obelisk at the far end of the mall
   const [ox, oy] = iso(C.mallTo - q * 0.4, 0);
   items.push({
     y: oy,
@@ -726,7 +623,6 @@ function capitolItems(p, C) {
       fillPoly(p.g, [t.S, t.E, tip], css(shade(P.marble, -0.3)));
     },
   });
-  // the capitol: a long marble block (long axis along B), a portico toward the mall, a drum and a dome
   items.push({
     y: 0,
     draw: () => {
@@ -735,13 +631,10 @@ function capitolItems(p, C) {
       const F = foot(0, 0, q * 0.95, q * 2.5);
       p.shadow(F, q * 1.4);
       p.box(F, 0, wingH, P.marble);
-      // centre block, a little taller
       const Fc = foot(0, 0, q * 1.05, q * 0.95);
       p.box(Fc, 0, wingH * 1.25, P.marble);
-      // portico on the SE face with columns
       const Fp = foot(q * 1.25, 0, q * 0.3, q * 0.6);
       const por = p.box(Fp, 0, wingH * 1.1, shade(P.marble, -0.02));
-      // pediment
       const ped = [por.S, por.E, [(por.S[0] + por.E[0]) / 2, (por.S[1] + por.E[1]) / 2 - q * 0.28]];
       fillPoly(g, ped, css(shade(P.marble, -0.12)));
       if (p.detail >= 1) {
@@ -753,11 +646,10 @@ function capitolItems(p, C) {
           g.moveTo(bx, by - q * 0.05);
           g.lineTo(bx, by - wingH * 1.0);
         }
-        g.strokeStyle = "rgba(255,255,250,.85)";
+        g.strokeStyle = "rgba(255,255,255,.85)";
         g.lineWidth = Math.max(p.px(0.6), q * 0.05);
         g.stroke();
       }
-      // drum (a short cylinder) on the centre block
       const z = wingH * 1.25;
       const rx = q * 0.78, ry = rx * 0.5, dh = q * 0.55;
       const cy = -z;
@@ -784,11 +676,10 @@ function capitolItems(p, C) {
           g.moveTo(cx, cy + Math.sin(a) * ry - q * 0.04);
           g.lineTo(cx, cy + Math.sin(a) * ry - dh + q * 0.04);
         }
-        g.strokeStyle = "rgba(120,110,95,.45)";
+        g.strokeStyle = "rgba(211,211,211,.45)";
         g.lineWidth = Math.max(p.px(0.5), q * 0.035);
         g.stroke();
       }
-      // dome: a tall half-ellipse with a highlight from the upper left
       const dy = cy - dh, dr = rx * 0.9, dhh = q * 1.05;
       const dome = g.createRadialGradient(-dr * 0.35, dy - dhh * 0.6, dr * 0.05, 0, dy - dhh * 0.3, dr * 1.25);
       dome.addColorStop(0, "#ffffff");
@@ -800,21 +691,19 @@ function capitolItems(p, C) {
       g.closePath();
       g.fillStyle = dome;
       g.fill();
-      g.strokeStyle = "rgba(60,50,40,.4)";
+      g.strokeStyle = "rgba(187,187,187,.4)";
       g.lineWidth = p.px(0.6);
       g.stroke();
       if (p.detail >= 1) {
-        // ribs
         g.beginPath();
         for (const f of [-0.55, 0, 0.55]) {
           g.moveTo(dr * f, dy + ry * 0.9 * Math.sqrt(1 - f * f) * 0.9);
           g.quadraticCurveTo(dr * f * 0.95, dy - dhh * 0.7, 0, dy - dhh);
         }
-        g.strokeStyle = "rgba(150,140,120,.45)";
+        g.strokeStyle = "rgba(224,224,224,.45)";
         g.lineWidth = p.px(0.5);
         g.stroke();
       }
-      // lantern and statue
       const lw = Math.max(q * 0.16, p.px(1.2)), lh = q * 0.36;
       g.fillStyle = css(shade(P.dome, -0.05));
       g.fillRect(-lw, dy - dhh - lh, lw * 2, lh + q * 0.04);
@@ -822,14 +711,12 @@ function capitolItems(p, C) {
       g.fillRect(0, dy - dhh - lh, lw, lh + q * 0.04);
       g.beginPath();
       g.arc(0, dy - dhh - lh - lw * 0.5, lw * 0.75, 0, Math.PI * 2);
-      g.fillStyle = "#c9a45c";
+      g.fillStyle = "#eaeaea";
       g.fill();
     },
   });
   return items;
 }
-
-// --- painting a whole tile ---------------------------------------------------------------------------------------
 
 function paintTile(g, city, R, Rpx, dev, detail, col, seed, capital) {
   const cls = cityClass(city.population);
@@ -838,16 +725,12 @@ function paintTile(g, city, R, Rpx, dev, detail, col, seed, capital) {
   const items = cls.village ? paintVillage(p, seed, col, Rpx) : paintGrid(p, cls, seed, Rpx, capital);
   items.sort((a, b) => a.y - b.y);
 
-  // All cast shadows first, as one fill so overlapping shadows don't darken twice, then the buildings. The
-  // shadow geometry comes from a dry run of the same draw calls against a context that paints nothing.
   prepassShadows(p, items);
-  g.fillStyle = "rgba(22,18,12,.3)";
+  g.fillStyle = "rgba(181,181,181,.3)";
   g.fill(p.shadows);
-  p.shadows = new Path2D(); // the real pass adds the same shapes again; they are dropped
+  p.shadows = new Path2D();
   for (const it of items) it.draw();
 
-  // No hex rim: the built-up area fades into the land around it, and the state shows only through accents (roof
-  // trims, crowns, steeples, water-tower bands). Up close a faint hairline keeps the city hex findable.
   if (detail >= 2 && !cls.village) {
     hexPath(g, 0, 0, R, 0.95);
     g.lineJoin = "round";
@@ -857,7 +740,6 @@ function paintTile(g, city, R, Rpx, dev, detail, col, seed, capital) {
   }
 }
 
-/** Town and bigger: lawn base, paved street grid, block fills; returns the standing items. */
 function paintGrid(p, cls, seed, Rpx, capital) {
   const g = p.g, R = p.R;
   const lay = gridLayout(cls, seed, R, Rpx, capital);
@@ -866,12 +748,10 @@ function paintGrid(p, cls, seed, Rpx, capital) {
   const accent = p.accent;
   const r0 = (id, salt) => hash01(seed * 7919 + id, salt);
 
-  // 1. A suburban lawn base, opaque in the middle and feathered out to nothing near the hex edge, so the built-up
-  //    land blends into the forest, fields or suburbs around it (no pad, no rim).
   g.save();
   hexPath(g, 0, 0, R, 0.97);
   g.clip();
-  const lawn = mix(mix(P.lawn, [96, 128, 66], 0.4), P.concrete, cls.grey * 0.6);
+  const lawn = mix(mix(P.lawn, [211, 211, 211], 0.4), P.concrete, cls.grey * 0.6);
   const lg = g.createRadialGradient(-R * 0.08, -R * 0.1, 0, 0, 0, R * 0.97);
   lg.addColorStop(0, css(shade(lawn, 0.04)));
   lg.addColorStop(0.5, css(lawn, 0.96));
@@ -879,7 +759,6 @@ function paintGrid(p, cls, seed, Rpx, capital) {
   lg.addColorStop(0.88, css(shade(lawn, -0.08), 0));
   g.fillStyle = lg;
   g.fillRect(-R, -R, 2 * R, 2 * R);
-  // a little mottling so the base isn't flat (kept inside the opaque middle)
   for (let k = 0; k < 6; k++) {
     const mx = (hash01(seed, 40 + k) - 0.5) * 0.9 * R, my = (hash01(seed, 50 + k) - 0.5) * 0.9 * R, mr = R * (0.16 + hash01(seed, 60 + k) * 0.2);
     const mg = g.createRadialGradient(mx, my, 0, mx, my, mr);
@@ -891,7 +770,6 @@ function paintGrid(p, cls, seed, Rpx, capital) {
   }
   g.restore();
 
-  // 2. The pad: kerb (with a soft feather) and asphalt, the union of the blocks' street cells.
   const kw = Math.max(p.px(0.9), L * 0.05);
   const pad = new Path2D(), kerb = new Path2D();
   for (const l of lots) {
@@ -899,14 +777,13 @@ function paintGrid(p, cls, seed, Rpx, capital) {
     poly(kerb, foot(l.x, l.y, half + kw, half + kw));
   }
   g.save();
-  hexPath(g, 0, 0, R, 0.95); // keep the feather off the neighbouring hexes
+  hexPath(g, 0, 0, R, 0.95);
   g.clip();
-  p.feather(kerb, css(P.kerb), R * 0.05, "rgba(40,36,28,.55)");
+  p.feather(kerb, css(P.kerb), R * 0.05, "rgba(181,181,181,.55)");
   g.fillStyle = css(shade(P.asphalt, ci * 0.03));
   g.fill(pad);
   g.restore();
 
-  // 3. Blocks: a sidewalk, then the block's own surface.
   const swk = Math.max(p.px(0.55), L * 0.035);
   const paths = { walk: new Path2D(), paved: new Path2D(), lawn: new Path2D(), park: new Path2D(), plaza: new Path2D() };
   const parkWalks = new Path2D();
@@ -939,7 +816,6 @@ function paintGrid(p, cls, seed, Rpx, capital) {
     g.lineWidth = Math.max(p.px(0.8), L * 0.04);
     g.stroke(parkWalks);
   }
-  // 4. Lane markings on the two main avenues (close).
   if (p.detail >= 2 && ci >= 2) {
     const avenue = new Path2D();
     const reach = R * 1.2;
@@ -954,7 +830,7 @@ function paintGrid(p, cls, seed, Rpx, capital) {
     g.save();
     g.clip(pad);
     g.setLineDash([p.px(2.2), p.px(2.2)]);
-    g.strokeStyle = "rgba(240,214,130,.6)";
+    g.strokeStyle = "rgba(253,253,253,.6)";
     g.lineWidth = p.px(0.7);
     g.stroke(avenue);
     g.setLineDash([]);
@@ -963,10 +839,9 @@ function paintGrid(p, cls, seed, Rpx, capital) {
   const C = capital ? capitolExtent(R, Rpx) : null;
   if (C) paintCapitolGround(p, C);
 
-  // 5. Everything that stands up.
   const items = [];
   const hMax = R * (capital ? Math.min(cls.height, 0.24) : cls.height);
-  const big = bh * p.s >= 6; // blocks big enough to subdivide (css px)
+  const big = bh * p.s >= 6;
   let tallest = null;
   for (const l of lots) {
     const r = (salt) => r0(l.id, salt);
@@ -1011,7 +886,7 @@ function paintGrid(p, cls, seed, Rpx, capital) {
         g.ellipse(x + px2, y + py2, bh * 0.32, bh * 0.17, 0, 0, Math.PI * 2);
         g.fillStyle = css(P.pond);
         g.fill();
-        g.strokeStyle = "rgba(240,250,255,.6)";
+        g.strokeStyle = "rgba(255,255,255,.6)";
         g.lineWidth = p.px(0.6);
         g.stroke();
       }
@@ -1025,7 +900,6 @@ function paintGrid(p, cls, seed, Rpx, capital) {
       items.push({ y, draw: () => drawChurch(p, x, y, bh * 0.5, accent) });
     }
   }
-  // Fringe: houses and trees on the lawn outside the pad.
   for (const f of fringe) {
     const r = (salt) => r0(f.id, salt);
     const n = 1 + (r(200) < 0.6 ? 1 : 0);
@@ -1045,7 +919,6 @@ function paintGrid(p, cls, seed, Rpx, capital) {
   return items;
 }
 
-/** Parcels of a block (half size bh): 1 whole, 2 split along A, 3 split along B, 4 a 2x2 grid. */
 function parcels(split, bh) {
   if (split === 1) return [{ u: 0, v: 0, a: bh, b: bh, k: 0 }];
   if (split === 2) return [-1, 1].map((sg, k) => ({ u: (sg * bh) / 2, v: 0, a: bh / 2, b: bh, k }));
@@ -1055,7 +928,6 @@ function parcels(split, bh) {
   return out;
 }
 
-/** Run each item's draw with a context that swallows paint, so only the shadow geometry is collected. */
 function prepassShadows(p, items) {
   const real = p.g;
   p.g = NULL_CTX;
@@ -1075,7 +947,6 @@ const NULL_CTX = new Proxy(
   },
 );
 
-/** A downtown block: a podium filling the block, then one tower or two (side by side along A). */
 function drawCore(p, x, y, bh, h, r, tallest) {
   const podH = Math.max(p.px(2.2), p.R * 0.028);
   const F = foot(x, y, bh * 0.95, bh * 0.95);
@@ -1083,11 +954,10 @@ function drawCore(p, x, y, bh, h, r, tallest) {
   p.shadow(F, podH);
   p.box(F, 0, podH, podC);
   if (p.detail >= 1) {
-    // shop fronts: a dark band along the two visible faces
     const [, E, S, W] = F;
     const bandH = podH * 0.45;
-    fillPoly(p.g, [W, S, up(S, bandH), up(W, bandH)], "rgba(40,48,60,.45)");
-    fillPoly(p.g, [S, E, up(E, bandH), up(S, bandH)], "rgba(20,24,32,.45)");
+    fillPoly(p.g, [W, S, up(S, bandH), up(W, bandH)], "rgba(185,185,185,.45)");
+    fillPoly(p.g, [S, E, up(E, bandH), up(S, bandH)], "rgba(181,181,181,.45)");
   }
   const twin = bh * p.s >= 7 && r(231) < 0.35 && !tallest;
   if (twin) {
@@ -1118,7 +988,6 @@ function drawTower(p, x, y, a, b, h, r, tallest, z0 = 0) {
     top = { F: F2, z: z0 + h, a: a * 0.68, b: b * 0.68 };
   }
   const g = p.g;
-  // roof: parapet inset, a crown band in the state colour on some, a rooftop box or a spire on the tallest
   const [, E, S, W] = top.F.map((q) => up(q, top.z));
   const ins = foot(x, y - top.z, top.a * 0.72, top.b * 0.72);
   if (p.detail >= 1) fillPoly(g, ins, css(shade(base, -0.05)));
@@ -1132,16 +1001,16 @@ function drawTower(p, x, y, a, b, h, r, tallest, z0 = 0) {
     g.beginPath();
     g.moveTo(x, y - top.z);
     g.lineTo(x, y - top.z - sh);
-    g.strokeStyle = "rgba(235,235,230,.95)";
+    g.strokeStyle = "rgba(255,255,255,.95)";
     g.lineWidth = Math.max(p.px(0.9), top.a * 0.12);
     g.stroke();
     g.beginPath();
     g.arc(x, y - top.z - sh, Math.max(p.px(0.9), top.a * 0.1), 0, Math.PI * 2);
-    g.fillStyle = "#ffe08a";
+    g.fillStyle = "#ffffff";
     g.fill();
   } else if (p.detail >= 1 && r(207) < 0.6) {
     const Fb = foot(x + (r(208) - 0.5) * top.a * 0.6, y - top.z + (r(209) - 0.5) * top.b * 0.3, top.a * 0.28, top.b * 0.28);
-    p.box(Fb, 0, Math.max(p.px(1.2), h * 0.04), [150, 148, 140], { outline: false });
+    p.box(Fb, 0, Math.max(p.px(1.2), h * 0.04), [226, 226, 226], { outline: false });
   }
 }
 
@@ -1152,10 +1021,9 @@ function drawBlock(p, x, y, a, b, h, r, k) {
   p.box(F, 0, h, base);
   p.windows(F, 0, h, false);
   if (p.detail >= 1) {
-    // parapet + a green roof on some, a roof hatch at close
     const ins = foot(x, y - h, a * 0.8, b * 0.8);
     fillPoly(p.g, ins, r(224 + k) < 0.2 ? css(mix(P.park, P.concrete, 0.3)) : css(shade(base, 0.08)));
-    if (p.detail >= 2 && r(228 + k) < 0.5) p.box(foot(x - a * 0.2, y - h - b * 0.05, a * 0.22, b * 0.22), 0, p.px(1.4), [150, 146, 138], { outline: false });
+    if (p.detail >= 2 && r(228 + k) < 0.5) p.box(foot(x - a * 0.2, y - h - b * 0.05, a * 0.22, b * 0.22), 0, p.px(1.4), [226, 226, 226], { outline: false });
   }
 }
 
@@ -1165,7 +1033,7 @@ function drawPlaza(p, x, y, bh, accent) {
   const r = Math.max(bh * 0.24, p.px(1.4));
   g.beginPath();
   g.ellipse(x, y, r, r * 0.55, 0, 0, Math.PI * 2);
-  g.fillStyle = p.detail >= 1 ? "#6fb0d8" : css(accent);
+  g.fillStyle = p.detail >= 1 ? "#e8e8e8" : css(accent);
   g.fill();
   g.strokeStyle = "rgba(255,255,255,.7)";
   g.lineWidth = p.px(0.6);
@@ -1174,18 +1042,14 @@ function drawPlaza(p, x, y, bh, accent) {
     g.beginPath();
     g.moveTo(x, y);
     g.lineTo(x, y - r * 1.2);
-    g.strokeStyle = "rgba(235,248,255,.85)";
+    g.strokeStyle = "rgba(255,255,255,.85)";
     g.lineWidth = p.px(0.8);
     g.stroke();
   }
 }
 
-// --- suburban fringe art (for terrain.js urban cells) --------------------------------------------------------------
-// Drawn in R units (1 = hex radius) around the cell centre; upx = device px per unit; v = variant; kind "small" is the
-// compact version used on hills. The plan (roads, houses, trees, amenity) is shared by the ground and build sprites.
-
-const SUB_ROOFS = [[164, 71, 58], [107, 111, 122], [138, 90, 60], [79, 93, 110], [179, 107, 69], [91, 74, 68], [128, 64, 54]];
-const SUB_WALLS = [[239, 230, 210], [226, 215, 189], [216, 223, 224], [240, 220, 192], [230, 225, 214]];
+const SUB_ROOFS = [[206, 206, 206], [211, 211, 211], [207, 207, 207], [203, 203, 203], [217, 217, 217], [198, 198, 198], [199, 199, 199]];
+const SUB_WALLS = [[255, 255, 255], [254, 254, 254], [255, 255, 255], [255, 255, 255], [255, 255, 255]];
 const suburbPlans = new Map();
 
 function segDist(x, y, a, b) {
@@ -1203,7 +1067,6 @@ function suburbPlan(v, small) {
   const lim = small ? 0.5 : 0.82;
   const inHex = (x, y, m = 0) => hexRho(x, y, 1) <= lim - m;
   const roads = [], bulbs = [];
-  // A gently winding collector road across the cell.
   const ang = (r() - 0.5) * 1.0;
   const ca = Math.cos(ang), sa = Math.sin(ang);
   const off = (r() - 0.5) * 0.24, wa = 0.04 + r() * 0.05, wp = r() * 6.28;
@@ -1215,7 +1078,6 @@ function suburbPlan(v, small) {
   const collector = [];
   for (let k = 0; k <= 24; k++) collector.push(along(-span + (2 * span * k) / 24));
   roads.push(collector);
-  // Cul-de-sacs and loops branching off it, alternating sides.
   const nb = small ? 1 : 2 + (r() < 0.55 ? 1 : 0);
   let sideSign = r() < 0.5 ? -1 : 1;
   for (let b = 0; b < nb; b++) {
@@ -1250,7 +1112,6 @@ function suburbPlan(v, small) {
     for (const [bx, by, br] of bulbs) d = Math.min(d, Math.hypot(x - bx, y - by) - br);
     return d;
   };
-  // An amenity by the collector: a strip mall with its parking lot, or a school with its playing field.
   let amenity = null;
   if (!small) {
     for (const t of [0.45, -0.45, 0.15, -0.15]) {
@@ -1267,7 +1128,6 @@ function suburbPlan(v, small) {
     }
   }
   const inAmenity = (x, y, m) => amenity && Math.abs(x - amenity.x) < 0.17 + m && Math.abs(y - amenity.y) < 0.12 + m;
-  // Houses: both sides of every road, then around the bulbs; nothing too close to a road or another house.
   const roofs = [pick(SUB_ROOFS, r()), pick(SUB_ROOFS, r()), pick(SUB_ROOFS, r())];
   const houses = [];
   const hs = small ? 0.048 : 0.052;
@@ -1299,7 +1159,6 @@ function suburbPlan(v, small) {
       tryHouse(bx + Math.cos(a) * (br + 0.08), by + Math.sin(a) * (br + 0.08), k % 2);
     }
   }
-  // Tree clumps in the gaps, plus a few yard trees.
   const trees = [];
   const tryTree = (x, y) => {
     if (!inHex(x, y, 0.02) || roadDist(x, y) < 0.045 || inAmenity(x, y, 0)) return;
@@ -1319,8 +1178,7 @@ function suburbPlan(v, small) {
     for (let k = 0; k < n; k++) tryTree(cx + (r() - 0.5) * 0.2, cy + (r() - 0.5) * 0.15);
   }
   for (const h of houses) if (r() < 0.3) tryTree(h.x + (r() - 0.5) * 0.06, h.y - 0.075);
-  // Lawn tone varies by variant.
-  const lawn = shade(mix([116, 152, 80], [146, 156, 92], r()), (r() - 0.5) * 0.12);
+  const lawn = shade(mix([220, 220, 220], [226, 226, 226], r()), (r() - 0.5) * 0.12);
   plan = { lim, roads, bulbs, houses, trees, amenity, lawn };
   suburbPlans.set(key, plan);
   return plan;
@@ -1333,8 +1191,6 @@ function paintSuburbGround(g, upx, v, kind) {
   g.save();
   hexPath(g, 0, 0, 1, small ? 0.92 : 1.01);
   g.clip();
-  // Lawn over the cell (edge to edge, so neighbouring suburbs merge instead of showing a hex mosaic) with a
-  // feathered edge, then soft tone variation.
   g.save();
   g.shadowColor = css(plan.lawn, 0.85);
   g.shadowBlur = Math.max(1, 0.07 * upx);
@@ -1352,12 +1208,11 @@ function paintSuburbGround(g, upx, v, kind) {
     g.fillStyle = mg;
     g.fillRect(mx - mr, my - mr, 2 * mr, 2 * mr);
   }
-  // Amenity ground: a parking lot with stalls, or a playing field with a track.
   const am = plan.amenity;
   if (am) {
     if (am.kind === "mall") {
       const F = foot(am.x, am.y + 0.035, am.a + 0.05, am.b + 0.06);
-      fillPoly(g, F, "rgba(118,116,110,.92)");
+      fillPoly(g, F, "rgba(213,213,213,.92)");
       if (upx > 50) {
         g.beginPath();
         const [N, E, S, W] = F;
@@ -1366,28 +1221,27 @@ function paintSuburbGround(g, upx, v, kind) {
           g.moveTo(W[0] + (S[0] - W[0]) * t, W[1] + (S[1] - W[1]) * t);
           g.lineTo(W[0] + (S[0] - W[0]) * t + (N[0] - W[0]) * 0.35, W[1] + (S[1] - W[1]) * t + (N[1] - W[1]) * 0.35);
         }
-        g.strokeStyle = "rgba(235,232,220,.55)";
+        g.strokeStyle = "rgba(255,255,255,.55)";
         g.lineWidth = px;
         g.stroke();
       }
     } else {
       const [ox, oy] = iso(0, am.b + 0.09);
       const F = foot(am.x + ox, am.y + oy, am.a + 0.02, 0.075);
-      fillPoly(g, F, "rgba(132,178,88,.95)");
+      fillPoly(g, F, "rgba(229,229,229,.95)");
       const cx = am.x + ox, cy = am.y + oy;
       g.beginPath();
       g.ellipse(cx, cy, 0.09, 0.045, 0, 0, Math.PI * 2);
-      g.strokeStyle = "rgba(196,110,84,.8)";
+      g.strokeStyle = "rgba(220,220,220,.8)";
       g.lineWidth = Math.max(px * 1.2, 0.012);
       g.stroke();
-      fillPoly(g, foot(am.x, am.y, am.a + 0.03, am.b + 0.03), "rgba(150,146,136,.85)");
+      fillPoly(g, foot(am.x, am.y, am.a + 0.03, am.b + 0.03), "rgba(226,226,226,.85)");
     }
   }
   suburbRoads(g, plan, px);
   g.restore();
 }
 
-/** The plan's roads: a dark casing, then the light surface; cul-de-sac bulbs as discs. */
 function suburbRoads(g, plan, px) {
   g.lineCap = "round";
   g.lineJoin = "round";
@@ -1402,18 +1256,18 @@ function suburbRoads(g, plan, px) {
     bulbP.arc(bx, by, br, 0, Math.PI * 2);
   }
   const casing = Math.max(0.05, px * 2.4), surface = Math.max(0.034, px * 1.4);
-  g.strokeStyle = "rgba(70,66,58,.55)";
+  g.strokeStyle = "rgba(193,193,193,.55)";
   g.lineWidth = casing;
   g.stroke(roadP);
   g.save();
   g.lineWidth = casing - surface;
-  g.strokeStyle = "rgba(70,66,58,.55)";
+  g.strokeStyle = "rgba(193,193,193,.55)";
   g.stroke(bulbP);
   g.restore();
-  g.strokeStyle = "#b8b4a8";
+  g.strokeStyle = "#f0f0f0";
   g.lineWidth = surface;
   g.stroke(roadP);
-  g.fillStyle = "#b8b4a8";
+  g.fillStyle = "#f0f0f0";
   g.fill(bulbP);
 }
 
@@ -1421,7 +1275,6 @@ function paintSuburbBuild(g, upx, v, kind) {
   const plan = suburbPlan(v, kind === "small");
   const px = 1 / upx;
   if (kind === "small") {
-    // the small (hill) version has no ground sprite under it: its own roads, kept to its little patch
     g.save();
     hexPath(g, 0, 0, 1, plan.lim + 0.08);
     g.clip();
@@ -1449,49 +1302,42 @@ function paintSuburbBuild(g, upx, v, kind) {
     items.push({
       y: am.y,
       draw: () => {
-        const wall = am.kind === "mall" ? [226, 214, 188] : [178, 96, 72];
+        const wall = am.kind === "mall" ? [254, 254, 254] : [214, 214, 214];
         const [N, E, S, W] = F;
         const [Nt, Et, St, Wt] = F.map((q) => up(q, h));
         fillPoly(g, [W, S, St, Wt], css(wall));
         fillPoly(g, [S, E, Et, St], css(shade(wall, -0.32)));
-        fillPoly(g, [Nt, Et, St, Wt], css(am.kind === "mall" ? [196, 192, 182] : [150, 148, 140]));
-        // a storefront / window band on the lit face
+        fillPoly(g, [Nt, Et, St, Wt], css(am.kind === "mall" ? [245, 245, 245] : [226, 226, 226]));
         const bz = h * 0.35, bh = h * 0.3;
-        fillPoly(g, [up(W, bz), up(S, bz), up(S, bz + bh), up(W, bz + bh)], am.kind === "mall" ? "rgba(60,80,104,.7)" : "rgba(240,236,224,.6)");
+        fillPoly(g, [up(W, bz), up(S, bz), up(S, bz + bh), up(W, bz + bh)], am.kind === "mall" ? "rgba(197,197,197,.7)" : "rgba(255,255,255,.6)");
         if (upx > 40) {
           g.beginPath();
           poly(g, [W, Wt, Nt, Et, E, S]);
-          g.strokeStyle = "rgba(40,28,18,.35)";
+          g.strokeStyle = "rgba(181,181,181,.35)";
           g.lineWidth = px * 0.8;
           g.stroke();
         }
       },
     });
   }
-  g.fillStyle = "rgba(22,24,12,.24)";
+  g.fillStyle = "rgba(181,181,181,.24)";
   g.fill(shadows);
   items.sort((a, b) => a.y - b.y);
   for (const it of items) it.draw();
 }
 
-/** Suburban fringe sprites for terrain.js (same shape as its SPRITES entries; boxes in R units). */
 export const SUBURB_ART = Object.freeze({
   ground: { box: { x0: -0.92, y0: -1.02, x1: 0.92, y1: 1.02 }, paint: paintSuburbGround },
   build: { box: { x0: -0.92, y0: -1.1, x1: 0.92, y1: 1.0 }, paint: paintSuburbBuild },
 });
 
-// --- sprite cache --------------------------------------------------------------------------------------------------
-// Sprites cover x ∈ [-SX·R, SX·R] and y ∈ [-SY0·R, SY1·R] around the hex centre (towers rise above the hex).
 const SX = 1.0, SY0 = 1.55, SY1 = 1.0;
-const MAX_SPRITE_RPX = 220; // device px; tiles up to this size share the main sprite cache
-// Bigger tiles (close zoom on a dpr-2/3 screen) get their own small cache, so panning there blits instead of
-// repainting every building, without pushing the zoomed-out sprites out. Past MAX_BIG_RPX, or when the big cache
-// is full of sprites used in the last BIG_KEEP_MS (a huge window), the tile is painted directly as before.
+const MAX_SPRITE_RPX = 220;
 const MAX_BIG_RPX = 480;
-const BUDGET_PX = 14e6; // total sprite pixels kept (~56 MB)
-const BIG_BUDGET_PX = 12e6; // ~48 MB, 10-25 close-zoom tiles
+const BUDGET_PX = 14e6;
+const BIG_BUDGET_PX = 12e6;
 const BIG_KEEP_MS = 500;
-const makeCache = (budget) => ({ map: new Map(), px: 0, budget }); // map: key -> {cv, k, t}; insertion order = LRU
+const makeCache = (budget) => ({ map: new Map(), px: 0, budget });
 const spriteCache = makeCache(BUDGET_PX), bigSpriteCache = makeCache(BIG_BUDGET_PX);
 
 const newCanvas = (wd, ht) => {
@@ -1504,7 +1350,6 @@ const newCanvas = (wd, ht) => {
   return new OffscreenCanvas(wd, ht);
 };
 
-/** Drop every cached city sprite (e.g. after changing the art at runtime). */
 export function clearCitySprites() {
   for (const c of [spriteCache, bigSpriteCache]) {
     c.map.clear();
@@ -1515,8 +1360,6 @@ export function clearCitySprites() {
 
 const spriteSize = (k, R) => [Math.ceil(2 * SX * R * k), Math.ceil((SY0 + SY1) * R * k)];
 
-/** The cached sprite for key, or a newly painted one; null when the cache is too full of fresh sprites (only for a
- *  cache with keepMs: then nothing used in the last keepMs is evicted and the caller paints directly). */
 function getSprite(cache, key, k, R, paint, keepMs = 0) {
   const now = keepMs ? performance.now() : 0;
   let sp = cache.map.get(key);
@@ -1546,36 +1389,29 @@ function getSprite(cache, key, k, R, paint, keepMs = 0) {
 
 const bucket = (v, steps) => 2 ** (Math.ceil(Math.log2(v) * steps - 1e-9) / steps);
 
-// --- public drawing --------------------------------------------------------------------------------------------------
-
 export function drawCityTile(ctx, city, x, y, R, opts = {}) {
-  const { Rpx = R, s = 1, stateColor = [200, 200, 200] } = opts;
+  const { Rpx = R, s = 1 } = opts;
   const seed = opts.seed ?? city.cell ?? 0;
-  const col = stateColor;
+  const col = ACCENT;
   if (cityIsDot(city, Rpx)) {
-    drawCityDot(ctx, x, y, R, { Rpx, s, stateColor: col, capital: isCapital(city), population: city.population });
+    drawCityDot(ctx, x, y, R, { Rpx, s, capital: isCapital(city), population: city.population });
     return;
   }
   const lod = opts.lod ?? lodFor(Rpx);
   const detail = lod === "close" ? 2 : lod === "near" ? 1 : 0;
   const capital = isCapital(city);
-  const RpxB = bucket(Rpx, 4); // layout zoom bucket (css px)
+  const RpxB = bucket(Rpx, 4);
   const m = ctx.getTransform ? ctx.getTransform() : null;
-  const kDev = m && m.a > 0 ? m.a : s; // device px per km
-  const kB = bucket(kDev, 6); // ≤ 12% downscale when blitted
+  const kDev = m && m.a > 0 ? m.a : s;
+  const kB = bucket(kDev, 6);
   const flat = m && !m.b && !m.c;
   const isBig = !flat || R * kB > MAX_SPRITE_RPX;
   if (isBig && ctx.canvas && flat) {
-    // Big tiles are painted directly or into the small big-sprite cache: skip one that lands wholly off the canvas
-    // (the caller's margin around the viewport, and warmSprites' tiny scratch canvas, where every stamp is
-    // off-canvas), so it neither costs a paint nor pushes the visible tiles out of the cache.
     const cvs = ctx.canvas;
     const ax = m.a * (x - SX * R) + m.e, bx = m.a * (x + SX * R) + m.e;
     const ay = m.d * (y - SY0 * R) + m.f, by = m.d * (y + SY1 * R) + m.f;
     if (Math.max(ax, bx) < 0 || Math.min(ax, bx) > cvs.width || Math.max(ay, by) < 0 || Math.min(ay, by) > cvs.height) return;
   }
-  // Big sprites are painted at the exact device scale (no bucket, so they match a direct paint); they are only
-  // reused while panning at one zoom, which is when the static layer re-renders the most.
   const kS = isBig ? kDev : kB;
   let sp = null;
   if (flat && R * kS <= MAX_BIG_RPX) {
@@ -1590,48 +1426,49 @@ export function drawCityTile(ctx, city, x, y, R, opts = {}) {
     ctx.restore();
     return;
   }
-  // Snap the sprite's corner to a device pixel; it is drawn at its own resolution or a hair smaller.
   const x0 = x - SX * R, y0 = y - SY0 * R;
   const dx = (Math.round(m.a * x0 + m.e) - m.e) / m.a, dy = (Math.round(m.d * y0 + m.f) - m.f) / m.d;
+  ctx.save();
+  ctx.shadowColor = MAP.cityShadow;
+  ctx.shadowBlur = 2;
+  ctx.shadowOffsetY = 1;
   ctx.drawImage(sp.cv, dx, dy, sp.cv.width / sp.k, sp.cv.height / sp.k);
+  ctx.restore();
 }
 
-/** The marker used for a city at small zoom: a neutral cream-and-bronze disc on a dark rim (so dots never read as
- *  state-coloured confetti or as resources), ringed for big cities; a gold star for the capital. */
 export function drawCityDot(ctx, x, y, R, { Rpx, s, capital = false, population = 0 }) {
   const big = population >= 1.5e6;
   const r = Math.max((big ? 2.8 : 2.1) / s, R * (Rpx < 9 ? (big ? 0.34 : 0.27) : 0.19));
   ctx.beginPath();
   ctx.arc(x + 0.6 / s, y + 0.9 / s, r * 1.1, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(0,0,0,.38)";
+  ctx.fillStyle = "rgba(181,181,181,.38)";
   ctx.fill();
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   const gr = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
-  gr.addColorStop(0, "#fff6dc");
-  gr.addColorStop(0.6, "#e6d2a2");
-  gr.addColorStop(1, "#a9844a");
+  gr.addColorStop(0, "#ffffff");
+  gr.addColorStop(0.6, "#fdfdfd");
+  gr.addColorStop(1, "#dedede");
   ctx.fillStyle = gr;
   ctx.fill();
-  ctx.strokeStyle = "rgba(28,20,10,.9)";
+  ctx.strokeStyle = "rgba(181,181,181,.9)";
   ctx.lineWidth = 1 / s;
   ctx.stroke();
   if (big) {
     ctx.beginPath();
     ctx.arc(x, y, r * 0.42, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(70,50,22,.75)";
+    ctx.fillStyle = "rgba(187,187,187,.75)";
     ctx.fill();
   }
   if (capital) drawCapitalLandmark(ctx, x, y - r * 0.05, r * 4.2, { s });
 }
 
-/** The capital marker used with dots: a small gold star (the full tile has the domed capitol instead). */
 export function drawCapitalLandmark(ctx, x, y, R, { s = 1 } = {}) {
   ctx.beginPath();
   star(ctx, x, y, Math.max(R * 0.2, 3.2 / s));
-  ctx.fillStyle = "#ffe08a";
+  ctx.fillStyle = "#ffffff";
   ctx.fill();
-  ctx.strokeStyle = "rgba(60,40,0,.85)";
+  ctx.strokeStyle = "rgba(182,182,182,.85)";
   ctx.lineWidth = 1 / s;
   ctx.stroke();
 }

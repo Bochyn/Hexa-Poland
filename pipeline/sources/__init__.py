@@ -1,9 +1,3 @@
-"""Registry of data sources, discovered automatically.
-
-To add a source, drop a module in this package containing a Source subclass
-with an `info = SourceInfo(...)` class attribute. Nothing else to register.
-"""
-
 from __future__ import annotations
 
 import importlib

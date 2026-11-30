@@ -1,0 +1,54 @@
+name: Propose a dataset
+description: A public dataset the map should hold
+title: "Dataset: "
+labels: ["new data"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. The map shows only what a publisher's file says, so the file matters most.
+  - type: input
+    id: publisher
+    attributes:
+      label: Publisher
+      description: Who publishes the data
+      placeholder: GUS, a ministry, a public agency
+    validations:
+      required: true
+  - type: input
+    id: file
+    attributes:
+      label: Address of the file
+      description: A link to the downloadable file or the API, not only to a web page
+    validations:
+      required: true
+  - type: input
+    id: licence
+    attributes:
+      label: Licence or terms of use
+      description: As the publisher states them; a link is enough
+    validations:
+      required: true
+  - type: dropdown
+    id: level
+    attributes:
+      label: What one row describes
+      options:
+        - A gmina
+        - A powiat
+        - A voivodeship
+        - A point on the map
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: year
+    attributes:
+      label: Year or date of the data
+  - type: textarea
+    id: shows
+    attributes:
+      label: What it would show on the map
+      description: A lens, a number in the Powiat View, a new kind of object. One or two sentences.
+    validations:
+      required: true

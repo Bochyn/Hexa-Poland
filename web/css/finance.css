@@ -1,0 +1,18 @@
+.fin-logo-box { width: 56px; height: 28px; display: flex; align-items: center; justify-content: center; }
+
+.fin-logo { width: 56px; height: 28px; object-fit: contain; }
+.fin-co { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.fin-state { font-size: 10px; padding: 0 5px; border-radius: 3px; background: var(--track); color: var(--accent-strong); text-transform: uppercase; letter-spacing: .06em; }
+.fin-notice { font-size: 11px; margin: 2px 0 0; }
+.fin-rsrc { white-space: nowrap; }
+
+.fin-teaser {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+  padding: 7px 10px; border-radius: 9px;
+  background: var(--chip); border: 1px solid var(--line); font-size: 12px;
+}
+.fin-teaser-l { flex: none; white-space: nowrap; }
+.fin-teaser-l b { color: var(--navy); font-variant-numeric: tabular-nums; }
+.fin-teaser-r { color: var(--text-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-variant-numeric: tabular-nums; }
+.fin-teaser-link { cursor: pointer; }
+.fin-teaser-link:hover .fin-teaser { background: var(--chip-hover); border-color: var(--line-strong); }

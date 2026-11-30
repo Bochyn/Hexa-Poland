@@ -1,18 +1,12 @@
-// Two-way linking between a dashboard and the map.
-//
-// createLinker(app): the dashboard's map highlight is a "base" (what the view is about: a filter, a brushed set)
-// plus a transient "hover" (the bar / row / point under the pointer). The hover replaces the base while it lasts
-// but keeps the base's dimming, so the map does not flash.
-//   link.base(h)   link.hover(h)   link.clear()
-// createBubbles(app, id): proportional circles drawn as a map overlay (world space), with hit testing.
+import { t as tr } from "../../../i18n.js";
 import { fin, withAlpha } from "./util.js";
+import { NAVY, RED, WHITE, rgba } from "../../../palette.js";
 import { mapArea, frameBox, frameIfHidden } from "./frame.js";
 
-const HOVER_COLOR = "#fff3c4";
-const GOLD = "#ffd36a";
+const HOVER_COLOR = RED;
+const ACCENT = RED;
+const HALO = rgba(WHITE, 0.92);
 const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-// The beacon pulses (1.4 s each) for a couple of rounds after the hovered thing changes, then rests on the still
-// frame (the reduced-motion one, p = 0.35), so an idle map draws nothing.
 const PULSE_MS = 1400;
 const BEACON_STILL = 0.35;
 const BEACON_MS = PULSE_MS * (2 + BEACON_STILL);
@@ -28,10 +22,6 @@ export function createLinker(app) {
     syncBeacon();
   };
 
-  // --- the hover beacon ------------------------------------------------------------------------------------------
-  // A hovered county can be a handful of pixels across, and a hovered place can sit under the dock. While the
-  // dashboard hovers something, a pulsing gold ring (≥ 10 css px) marks its centre with its name; when the centre is
-  // outside the free map area, an arrow on the area's edge points to it instead.
   function syncBeacon() {
     const want = hov && !hov.noBeacon && !hovQuiet ? app.highlightBounds?.(last) || pointBox(hov) : null;
     if (!want) {
@@ -52,7 +42,6 @@ export function createLinker(app) {
     if (!reduceMotion() && !ticking) { ticking = true; requestAnimationFrame(tick); }
   }
   function pointBox(h) {
-    // A highlight without cells: ring its cities or resource sites.
     const g = app.w.grid;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     const add = (x, y) => { if (fin(x) && fin(y)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } };
@@ -92,29 +81,24 @@ export function createLinker(app) {
       if (!big) {
         const r = Math.max(10, Math.hypot(w, h) / 2 + 5);
         const p = reduceMotion() ? 0.35 : pulse;
-        // glow
         const g = ctx.createRadialGradient(cx, cy, r * 0.4, cx, cy, r * 2.1);
-        g.addColorStop(0, "rgba(255,211,106,.28)");
-        g.addColorStop(1, "rgba(255,211,106,0)");
+        g.addColorStop(0, rgba(RED, 0.22));
+        g.addColorStop(1, rgba(RED, 0));
         ctx.fillStyle = g;
         ctx.beginPath(); ctx.arc(cx, cy, r * 2.1, 0, Math.PI * 2); ctx.fill();
-        // expanding pulse
         ctx.beginPath(); ctx.arc(cx, cy, r + p * r * 1.3, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(255,211,106,${(0.85 * (1 - p)).toFixed(3)})`;
+        ctx.strokeStyle = rgba(RED, +(0.85 * (1 - p)).toFixed(3));
         ctx.lineWidth = 2;
         ctx.stroke();
-        // ring
         ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(12,8,2,.9)"; ctx.lineWidth = 5; ctx.stroke();
-        ctx.strokeStyle = GOLD; ctx.lineWidth = 2.2; ctx.stroke();
-        // centre dot
+        ctx.strokeStyle = HALO; ctx.lineWidth = 5; ctx.stroke();
+        ctx.strokeStyle = ACCENT; ctx.lineWidth = 2.2; ctx.stroke();
         ctx.beginPath(); ctx.arc(cx, cy, 2.6, 0, Math.PI * 2);
-        ctx.fillStyle = "#fff3c4"; ctx.fill();
-        ctx.strokeStyle = "rgba(12,8,2,.9)"; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.fillStyle = ACCENT; ctx.fill();
+        ctx.strokeStyle = HALO; ctx.lineWidth = 1.2; ctx.stroke();
         if (t.label) label(ctx, t.label, cx, cy - r - 12, area);
       } else if (t.label) label(ctx, t.label, cx, Math.max(area.y0 + 14, sy0 - 12), area);
     } else if (t.label) {
-      // Off the free area: an arrow on its edge, pointing at the place.
       const ax = Math.max(area.x0 + inset, Math.min(area.x1 - inset, cx));
       const ay = Math.max(area.y0 + inset, Math.min(area.y1 - inset, cy));
       const ang = Math.atan2(cy - ay, cx - ax);
@@ -123,13 +107,13 @@ export function createLinker(app) {
       ctx.rotate(ang);
       ctx.beginPath();
       ctx.moveTo(12, 0); ctx.lineTo(-7, -9); ctx.lineTo(-3, 0); ctx.lineTo(-7, 9); ctx.closePath();
-      ctx.fillStyle = GOLD;
-      ctx.strokeStyle = "rgba(12,8,2,.9)";
+      ctx.fillStyle = ACCENT;
+      ctx.strokeStyle = HALO;
       ctx.lineWidth = 2.5;
       ctx.stroke();
       ctx.fill();
       ctx.restore();
-      label(ctx, `${t.label} (off screen)`, ax, ay + (cy > ay ? -18 : 18), area);
+      label(ctx, `${t.label} ${tr("adv.c.off_screen")}`, ax, ay + (cy > ay ? -18 : 18), area);
     }
     ctx.restore();
   }
@@ -139,9 +123,9 @@ export function createLinker(app) {
     const ly = Math.max(area.y0 + 10, Math.min(area.y1 - 10, y));
     ctx.textAlign = "center";
     ctx.lineWidth = 4;
-    ctx.strokeStyle = "rgba(10,8,4,.92)";
+    ctx.strokeStyle = HALO;
     ctx.strokeText(text, lx, ly);
-    ctx.fillStyle = "#fff3c4";
+    ctx.fillStyle = NAVY;
     ctx.fillText(text, lx, ly);
   }
 
@@ -151,7 +135,6 @@ export function createLinker(app) {
     return !!b;
   };
   return {
-    /** Set the view's standing highlight. opts.frame: fly to it when more than 30% of it is off the free map. */
     base(h, opts = {}) {
       base = h || null;
       apply();
@@ -165,15 +148,12 @@ export function createLinker(app) {
       hov = h || null;
       hovQuiet = quiet > 0;
       apply();
-      if (changed && beacon) restartPulse(); // a new hovered thing pulses again
+      if (changed && beacon) restartPulse();
     },
-    /** Run fn with hovers that come from the map itself (no beacon: the pointer is already there). */
     fromMap(fn) { quiet++; try { return fn(); } finally { quiet--; } },
-    /** Fly to the standing highlight (the "Frame on map" buttons). */
     frame: frameBase,
     get current() { return hov || base; },
     get baseValue() { return base; },
-    /** Drop our highlight (leaves one that someone else set since alone). */
     clear() {
       base = null; hov = null;
       if (last && app.state.highlight === last) app.setHighlight(null);
@@ -185,11 +165,6 @@ export function createLinker(app) {
 
 const padBox = (b, k) => ({ x0: b.x0 - k, y0: b.y0 - k, x1: b.x1 + k, y1: b.y1 + k });
 
-/**
- * Proportional circles on the map. items: [{key, x, y, value, color, label}] (x, y in km).
- * opts: {rMax = 22 (css px at the home zoom for vmax), vMax, minR = 2.5, zIndex = 20, alpha = 0.55}
- * Radii are in screen px and grow gently with zoom, so circles stay readable at every scale.
- */
 export function createBubbles(app, id, opts = {}) {
   let items = [], hot = null, sel = null;
   let o = { rMax: 22, minR: 2.5, alpha: 0.55, ...opts };
@@ -218,7 +193,7 @@ export function createBubbles(app, id, opts = {}) {
         ctx.arc(it.x, it.y, r, 0, Math.PI * 2);
         ctx.fillStyle = withAlpha(it.color, faded ? 0.12 : o.alpha);
         ctx.fill();
-        ctx.strokeStyle = faded ? "rgba(20,14,6,.35)" : "rgba(20,14,6,.85)";
+        ctx.strokeStyle = faded ? rgba(NAVY, 0.3) : rgba(NAVY, 0.8);
         ctx.stroke();
         if (!faded && rpx > 7) {
           ctx.beginPath();
@@ -233,7 +208,7 @@ export function createBubbles(app, id, opts = {}) {
           const r = radius(it) / s;
           ctx.beginPath();
           ctx.arc(it.x, it.y, r + 3 / s, 0, Math.PI * 2);
-          ctx.strokeStyle = "rgba(10,8,4,.9)";
+          ctx.strokeStyle = HALO;
           ctx.lineWidth = 4.5 / s;
           ctx.stroke();
           ctx.strokeStyle = HOVER_COLOR;
@@ -246,7 +221,7 @@ export function createBubbles(app, id, opts = {}) {
   const off = app.registerOverlay(overlay);
   return {
     set(list, opt = {}) {
-      items = [...list].sort((a, b) => (b.value || 0) - (a.value || 0)); // big ones underneath
+      items = [...list].sort((a, b) => (b.value || 0) - (a.value || 0));
       o = { ...o, ...opt };
       if (!o.vMax) o.vMax = Math.max(1, ...items.map((x) => x.value || 0));
       app.requestDraw();
@@ -254,7 +229,6 @@ export function createBubbles(app, id, opts = {}) {
     setOpts(opt) { o = { ...o, ...opt }; app.requestDraw(); },
     setHot(key) { if (key !== hot) { hot = key; app.requestDraw(); } },
     setSelected(set) { sel = set && set.size ? set : null; app.requestDraw(); },
-    /** The item under a screen point (css px), smallest first. */
     hit(sx, sy) {
       const [x, y] = app.cam.toWorld(sx, sy);
       const s = app.cam.scale;
@@ -271,7 +245,6 @@ export function createBubbles(app, id, opts = {}) {
   };
 }
 
-/** A floating tooltip on the map for the dashboards' own marks (hides the core cell tooltip while shown). */
 export function createMapTip() {
   const tip = document.createElement("div");
   tip.className = "adv-maptip";

@@ -1,15 +1,3 @@
-// The trailer's "stage": the app's real data and renderer, loaded headlessly (no app shell, no DOM UI), the same way
-// web/dev/gallery.js reuses the art modules. Every frame is drawn by render/snapshot.js renderToCanvas() with the
-// app's own static layers (ext/layers: roads, rail, ports & airports, military, wonders, trade) and, for the city
-// shot, the City View's own map layer (ext/cityView/mapLayer.js) and highlight.
-//
-//   loadStage(dataUrl) → stage
-//   stage.render(canvas, view)   view = {x, y (world km), rpx (hex radius in css px), lens (id | null),
-//                                 layers: {roads, rail, hubs, military, wonders, trade} (booleans; default all off),
-//                                 banners = true, resources = true, labels = true (state names),
-//                                 city (id: City View on that metro) = null, cityAnimMs (ms into the City View
-//                                 border animation; default: settled)}
-//   The canvas is laid out at canvas.width / stage.dpr css px: stage.dpr sets how big labels and banners read.
 import { Camera } from "../../js/camera.js";
 import { prepareWorld, applyLens } from "../../js/world.js";
 import { renderToCanvas } from "../../js/render/snapshot.js";
@@ -29,22 +17,23 @@ async function json(base, name) {
   return r.json();
 }
 
-export async function loadStage(base = "../data/") {
+export async function loadStage(base = "data/") {
   const names = ["world", "cities", "nation", "lenses", "sources", "resources", "states", "infrastructure", "military",
     "wonders", "trade", "districts", "citizens"];
   const vals = await Promise.all(names.map((n) => json(base, n)));
   const data = Object.fromEntries(names.map((n, i) => [n, vals[i]]));
   const w = prepareWorld(data.world, data.cities, { resources: data.resources });
+  await Promise.all([w.reliefLoad, w.extrasLoad]);
+  if (!(w.reliefImage && w.regionCands && w.farmSize)) throw new Error("map extras did not load (relief image, regions, farm sizes)");
+  applyLens(w, null, null);
   const cityById = new Map(data.cities.map((c) => [c.id, c]));
   const lensById = new Map(data.lenses.lenses.map((l) => [l.id, l]));
 
-  // Map-art layers, exactly as ext/layers/index.js builds them; `on` is read live at draw time.
   const model = createModel(w);
   for (const n of ["infrastructure", "military", "wonders", "trade"]) model.setData(n, data[n]);
   const on = Object.fromEntries(LAYER_KEYS.map((k) => [k, false]));
   const layers = makeLayers(model, on, { app: null });
 
-  // City-type badges on the banners, as the City View extension hands them to render/banners.js.
   const cityBadges = new Map();
   for (const c of data.cities) {
     const b = badgeOf(data.districts, c.id);
@@ -56,7 +45,6 @@ export async function loadStage(base = "../data/") {
     cities: data.cities, lens: null, band: null, hoverCell: -1, selectedCity: null, selectedState: null,
     showResources: !!w.resources, highlight: null, resourceFilter: null, cityBadges, bannerFocus: null,
   };
-  // The small slice of the app API that the renderer, the layers and the City View map layer read.
   const overlays = [];
   const app = {
     data: { ...data, counties: null }, w, cam, state, cityById, lensById,
@@ -65,7 +53,7 @@ export async function loadStage(base = "../data/") {
     staticLayers: () => layers,
   };
   const cvLayer = createMapLayer(app, {});
-  const cityViews = new Map(); // id → {model, highlight}
+  const cityViews = new Map();
 
   function cityView(id) {
     if (cityViews.has(id)) return cityViews.get(id);
@@ -84,11 +72,12 @@ export async function loadStage(base = "../data/") {
     return v;
   }
 
-  let curLens; // undefined: no colours applied yet (prepareWorld leaves w.colors unset)
+  let curLens = null;
   const R = w.grid.R;
   const stage = {
     data, w, cityById, lensById, layers, on, app, model, formatLensTick, dpr: 1.5, R,
     cityView,
+    lastHits: [],
     render(canvas, view) {
       const lens = view.lens ? lensById.get(view.lens) : null;
       if (view.lens && !lens) throw new Error(`no lens ${view.lens}`);
@@ -98,8 +87,6 @@ export async function loadStage(base = "../data/") {
       }
       for (const k of LAYER_KEYS) on[k] = !!view.layers?.[k];
       const cv = view.city ? cityView(view.city) : null;
-      // The City View border animation runs on performance.now() from set(); here it follows trailer time instead:
-      // the layer is re-opened every frame with its clock started view.cityAnimMs ago (default: long settled).
       cvLayer.set(null);
       if (cv) {
         const realNow = performance.now;
@@ -125,8 +112,6 @@ export async function loadStage(base = "../data/") {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = OCEAN_BG;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      // labels: false hides the big state names (renderToCanvas has no switch for them, so the list is emptied
-      // for this one draw and put back).
       const labels = w.stateLabels;
       if (view.labels === false) w.stateLabels = [];
       let res;
@@ -138,6 +123,7 @@ export async function loadStage(base = "../data/") {
       } finally {
         w.stateLabels = labels;
       }
+      stage.lastHits = res.hits;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       return res.cam;
     },

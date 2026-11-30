@@ -1,74 +1,54 @@
-// City banners, drawn in screen space with greedy de-cluttering (selected city first, then biggest cities win).
-//
-//   ┌────────────┬────────────────────────────┬───┐
-//   │ 4.9M ▲    ›  ★ PHOENIX        +9.0%      │ ⚙ │   upper tier: bevelled bronze frame, state-coloured cap with
-//   └────────────┴────────────────────────────┴───┘   the population and a growth chevron (▲, ▲▲, ▼, ▼▼ or ◆ flat),
-//          └─ 🌾 12K · ⚙ 310K · 💰 420B · … ─┘           name in small caps, the most specialised industry as a medallion
-//                        ▾                               lower tier (zoomed in, big cities only): the yield row
-//
-//        ╭──────────╮
-//        │TECH CITY │                                      city-type tab (only on banners that show the yield row,
-//                                                         when state.cityBadges has one: the City View extension
-//                                                         fills it from districts.json once the map is zoomed in)
-//
-// De-cluttering: the selected and hovered cities go first, then cities by population, down to a population floor
-// that falls with zoom and a count budget that scales with the screen area. Only the biggest few cities in view
-// (plus the selected and hovered ones) get the yield tier. Plates keep a margin from each other, so they never sit
-// edge to edge. state.bannerFocus fades every other banner (see drawBanners).
-//
-// Each banner is painted once into an offscreen sprite (per city, layout, selection and device scale) and then
-// blitted, so panning costs one drawImage per banner.
-import { css, luminance, shade } from "../color.js";
+import { BANNER, MAP, NAVY, SELECT, muted, rgba } from "../palette.js";
+import { selectionProgress } from "./fade.js";
 import { drawIcon, hasIcon } from "../icons.js";
-import { compact, popShort } from "../ext/cityView/fmt.js"; // format.js plus a 1000K → 1.0M roll-over fix
+import { compact, popShort } from "../ext/cityView/fmt.js";
 import { isCapital } from "../world.js";
+import { bannerRankLimit, shownPopulation } from "../country.js";
 import { cityIsDot } from "./art/city.js";
 
-const SERIF = '"Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif';
-const SANS = "-apple-system, system-ui, sans-serif";
+const FALLBACK_SERIF = '"Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif';
+const SERIF = `"Crimson Pro", ${FALLBACK_SERIF}`;
+const CAPS = `"Alegreya SC", ${FALLBACK_SERIF}`;
+const SANS = '"Source Sans 3", -apple-system, system-ui, sans-serif';
 
-// Two layouts: the full plate, and a compact one for the national view where plates crowd each other.
-const LAYOUTS = {
-  full: {
-    name: "full", h: 22, bigPx: 12.5, big: `600 12.5px ${SERIF}`, small: `600 9.6px ${SERIF}`, pop: `700 10.5px ${SANS}`,
-    capMin: 32, spec: 18, star: 10, chev: 7, yieldH: 17, yieldIcon: 12, yieldFont: `600 10px ${SANS}`, yieldGap: 13,
-  },
-  compact: {
-    name: "compact", h: 18, bigPx: 11, big: `600 11px ${SERIF}`, small: `600 8.4px ${SERIF}`, pop: `700 9.5px ${SANS}`,
-    capMin: 27, spec: 14, star: 8.5, chev: 6, yieldH: 15, yieldIcon: 11, yieldFont: `600 9px ${SANS}`, yieldGap: 11,
-  },
+const BASE = {
+  full: { name: "full", h: 27, numPx: 20, unitPx: 10, bigPx: 14.5, capMin: 0, star: 10, chev: 7, yieldH: 17, yieldIcon: 12, yieldFont: `600 10.5px ${SANS}`, yieldGap: 13 },
+  compact: { name: "compact", h: 22, numPx: 16, unitPx: 8.5, bigPx: 12.5, capMin: 0, star: 8.5, chev: 6, yieldH: 15, yieldIcon: 11, yieldFont: `600 9.5px ${SANS}`, yieldGap: 11 },
 };
-const POINTER = 4; // height of the little pointer under the banner
-const TAB_H = 11; // the city-type tab above the plate (its foot tucks under the plate's top rim)
+function derive(b) {
+  return {
+    ...b, cut: Math.round(b.h * 0.3), d: Math.round(b.h * 1.12),
+    num: `700 ${b.numPx}px ${SERIF}`, unit: `600 ${b.unitPx}px ${SANS}`,
+    big: `700 ${b.bigPx}px ${CAPS}`,
+  };
+}
+const LAYOUTS = { full: derive(BASE.full), compact: derive(BASE.compact) };
+const POINTER = 4;
+const TAB_H = 11;
 const TAB_FONT = `700 7.6px ${SANS}`;
-const PAD = 6; // sprite margin for the shadow and the selection glow
-const GROWTH_FLAT = 0.005; // |growth| (fraction) under this reads as flat
-const GROWTH_FAST = 0.05; // ...and at or over this as fast (a double chevron)
+const PAD = 8;
+const GROWTH_FLAT = 0.005;
+const GROWTH_FAST = 0.05;
 
-// De-cluttering
-const TIER_MAX = 7; // yield tiers for at most this many cities in view (plus the selected and hovered ones)...
-const TIER_AREA = 250000; // ...and one per this many square px of screen, so a laptop gets about five
-const GAP_X = 5, GAP_Y = 4; // collision margin on each side, so placed plates stay 10px / 8px apart
-const EDGE = 8; // plates of on-screen cities stay this far inside the screen edges
-const FOCUS_FADE = 0.35; // alpha of the other banners while state.bannerFocus is set
+const TIER_MAX = 7;
+const TIER_AREA = 250000;
+const GAP_X = 5, GAP_Y = 4;
+const EDGE = 8;
+const FILL_RPX = 8;
+const FILL_SHARE = 1 / 3;
+const FILL_AIR = 30;
+const FOCUS_FADE = 0.35;
 
-// Frame metals: [top, middle, bottom]
-const BRONZE = ["#ecd08a", "#a8833f", "#4f3a1b"];
-const GOLD = ["#fff4c4", "#e6bd55", "#8d6418"];
-const INK = "rgba(6,8,12,0.75)";
-
-// Industry → icon (+ medallion colour) for the "most specialised industry" badge. An `i-<industry>` icon from
-// icons.js wins when one exists; industries without a fitting glyph are skipped.
 const INDUSTRY_ICON = {
-  agriculture: ["y-food", "#4f7a2a"], mining: ["r-coal_mine", "#6a5038"], construction: ["y-production", "#8a5426"],
-  manufacturing: ["y-production", "#8a5426"], wholesale: ["y-gold", "#7a6420"], retail: ["y-gold", "#7a6420"],
-  utilities: ["r-hydro", "#2a5f86"], information: ["y-science", "#25557e"], finance: ["y-gold", "#7a6420"],
-  real_estate: ["l-home", "#6b4a2f"], professional: ["y-science", "#25557e"], education: ["l-degrees", "#2a3f7a"],
+  agriculture: ["y-food", "#4f7a2a"], mining: ["r-coal_mine", "#56606a"], construction: ["y-production", "#5d6670"],
+  manufacturing: ["y-production", "#5d6670"], wholesale: ["y-gold", "#46605a"], retail: ["y-gold", "#46605a"],
+  utilities: ["r-hydro", "#2a5f86"], information: ["y-science", "#25557e"], finance: ["y-gold", "#46605a"],
+  real_estate: ["l-home", "#5a5a6e"], professional: ["y-science", "#25557e"], education: ["l-degrees", "#2a3f7a"],
   health: ["l-uninsured", "#7a2f2f"], arts: ["y-culture", "#5b3a7e"], accommodation: ["y-culture", "#5b3a7e"],
 };
-const MIN_SHARE = 0.02; // an industry must hold at least 2% of a city's jobs to count as its specialty
+const MIN_SHARE = 0.02;
 
-const nationShares = new WeakMap(); // nation object -> {industry: share}
+const nationShares = new WeakMap();
 function sharesOf(jobs) {
   if (!jobs) return null;
   let tot = 0;
@@ -79,7 +59,6 @@ function sharesOf(jobs) {
   return out;
 }
 
-/** The city's most over-represented industry by location quotient vs the nation: {key, lq, icon, bg} or null. */
 export function specialty(city, nation) {
   const nj = nation?.nation?.jobs ?? nation?.jobs;
   if (!nj || !city.jobs) return null;
@@ -96,12 +75,15 @@ export function specialty(city, nation) {
     const icon = hasIcon(`i-${k}`) ? [`i-${k}`, INDUSTRY_ICON[k]?.[1] || "#3a4a5e"] : INDUSTRY_ICON[k];
     if (!icon || !hasIcon(icon[0])) continue;
     const lq = share / ns[k];
-    if (!best || lq > best.lq) best = { key: k, lq, icon: icon[0], bg: icon[1] };
+    if (!best || lq > best.lq) best = { key: k, lq, icon: icon[0], bg: muted(icon[1]) };
   }
   return best && best.lq >= 1.15 ? best : null;
 }
 
-/** city.growth as a fraction (accepts a number, a percent > 1.5, or {rate|pct|value}); null when absent. */
+const sizeOf = (city) => city.seat_population ?? city.population ?? 0;
+const shownOf = (city) => shownPopulation(city) ?? 0;
+const yieldSign = (city, key) => (key === "gold" && city.gdp_estimated ? "≈" : key === "production" && city.production_lower_bound ? "≥" : "");
+
 function growthOf(city) {
   let g = city.growth;
   if (g && typeof g === "object") g = g.rate ?? (g.pct != null ? g.pct / 100 : g.value);
@@ -109,66 +91,70 @@ function growthOf(city) {
   return Math.abs(g) > 1.5 ? g / 100 : g;
 }
 
-// --- measuring ------------------------------------------------------------------------------------------------------
+const NAME_TRACK = 0.05;
+const setTrack = (ctx, px) => { if ("letterSpacing" in ctx) ctx.letterSpacing = `${(px * NAME_TRACK).toFixed(2)}px`; };
 
-/** Split a name into small-caps runs: capitals, digits and punctuation full size, lower case as small capitals. */
-function smallCapRuns(name) {
-  const runs = [];
-  for (const ch of name) {
-    const last = runs[runs.length - 1];
-    const letter = ch.toLowerCase() !== ch.toUpperCase();
-    // spaces and punctuation stay with the run they follow, so a run boundary never falls on a space
-    const big = letter ? ch === ch.toUpperCase() : last ? last.big : true;
-    if (last && last.big === big) last.t += big ? ch : ch.toUpperCase();
-    else runs.push({ t: big ? ch : ch.toUpperCase(), big });
-  }
-  return runs;
+const metrics = new Map();
+
+function splitPop(txt) {
+  const mm = /^([\d.,]+)\s+(\S.*)$/.exec(txt);
+  return mm ? [mm[1], mm[2]] : [txt, ""];
 }
-
-const metrics = new Map(); // `${city.id}|${layout}` -> measured layout (fonts are fixed, so measure once)
 
 function measure(ctx, city, yields, nation, L) {
   const key = `${city.id}|${L.name}`;
   let m = metrics.get(key);
-  if (m && m.nation === nation && m.yields === yields && m.cityRef === city.name + city.population) return m;
+  if (m && m.nation === nation && m.yields === yields && m.cityRef === city.name + shownOf(city)) return m;
   ctx.save();
-  const runs = smallCapRuns(city.name);
-  let nameW = 0;
-  for (const r of runs) {
-    ctx.font = r.big ? L.big : L.small;
-    r.w = ctx.measureText(r.t).width;
-    nameW += r.w;
-  }
+  ctx.font = L.big;
+  setTrack(ctx, L.bigPx);
+  const nameW = ctx.measureText(city.name).width;
+  setTrack(ctx, 0);
   const capital = isCapital(city);
-  if (capital) nameW += L.star + 3;
-  ctx.font = L.pop;
-  const pop = popShort(city.population);
+  const [pop, unitTxt] = splitPop(popShort(shownOf(city)));
+  ctx.font = L.num;
   const popW = ctx.measureText(pop).width;
+  ctx.font = L.unit;
+  const unitW = unitTxt ? ctx.measureText(unitTxt).width : 0;
   const growth = growthOf(city);
   const chevW = growth == null ? 0 : L.chev + 3;
-  const capW = Math.ceil(Math.max(L.capMin, popW + chevW + 14));
+  const figW = popW + (unitW ? unitW + 2.5 : 0) + chevW;
   ctx.font = L.yieldFont;
-  const parts = (yields || []).map((yd) => {
-    const t = compact(city.yields?.[yd.key]);
+  const some = (yields || []).some((yd) => city.yields?.[yd.key] != null);
+  const parts = (some ? yields : []).map((yd) => {
+    const v = city.yields?.[yd.key];
+    const t = (v != null ? yieldSign(city, yd.key) : "") + compact(v);
     return { yd, t, w: ctx.measureText(t).width };
   });
   const yieldsW = parts.reduce((a, p) => a + L.yieldIcon + 2 + p.w + L.yieldGap, 0) - L.yieldGap;
-  const growthTxt = growth == null ? "" : `${growth >= 0 ? "+" : "−"}${Math.abs(growth * 100).toFixed(1)}%`;
-  const growthW = growthTxt ? ctx.measureText(growthTxt).width : 0;
   ctx.restore();
   const spec = specialty(city, nation);
-  const specW = spec ? L.spec + 3 : 0;
-  const plateW = capW + 8 + nameW + 8 + specW;
+  const padL = Math.max(6, Math.round(L.cut * 0.8) + 3);
+  const over = Math.round(L.d / 2);
+  const bodyW = padL + figW + 15 + nameW + 5 + L.d / 2;
+  const plateW = Math.ceil(bodyW) + over;
   const tierW = parts.length ? Math.ceil(yieldsW + 18) : 0;
   m = {
-    runs, nameW, capital, pop, popW, chevW, capW, parts, yieldsW, tierW, spec, specW, plateW,
-    growth, growthTxt, growthW, nation, yields, cityRef: city.name + city.population,
+    name: city.name, nameW, capital, pop, unitTxt, popW, unitW, chevW, figW, parts, yieldsW, tierW, spec, padL, over, plateW,
+    growth, nation, yields, cityRef: city.name + shownOf(city),
   };
   metrics.set(key, m);
   return m;
 }
 
-// --- painting -------------------------------------------------------------------------------------------------------
+function chamfer(ctx, x, y, w, h, c) {
+  c = Math.max(0, Math.min(c, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + c, y);
+  ctx.lineTo(x + w - c, y);
+  ctx.lineTo(x + w, y + c);
+  ctx.lineTo(x + w, y + h - c);
+  ctx.lineTo(x + w - c, y + h);
+  ctx.lineTo(x + c, y + h);
+  ctx.lineTo(x, y + h - c);
+  ctx.lineTo(x, y + c);
+  ctx.closePath();
+}
 
 function roundRect(ctx, x, y, w, h, r) {
   r = Math.max(0, Math.min(r, w / 2, h / 2));
@@ -181,38 +167,16 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function vGrad(ctx, y0, y1, stops) {
-  const g = ctx.createLinearGradient(0, y0, 0, y1);
-  stops.forEach((c, i) => g.addColorStop(i / (stops.length - 1), c));
-  return g;
-}
+const rimColor = () => BANNER.plate;
 
-/** A bevelled frame: metal rim (top-lit), dark inner well. Returns the inner rect [x, y, w, h, r]. */
-function bevelFrame(ctx, x, y, w, h, r, metal, well) {
-  roundRect(ctx, x, y, w, h, r);
-  ctx.fillStyle = vGrad(ctx, y, y + h, metal);
+function chamferFrame(ctx, x, y, w, h, c, rim, fill) {
+  chamfer(ctx, x, y, w, h, c);
+  ctx.fillStyle = rim;
   ctx.fill();
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = INK;
-  roundRect(ctx, x - 0.5, y - 0.5, w + 1, h + 1, r + 0.5);
-  ctx.stroke();
-  const b = 1.6;
-  const inner = [x + b, y + b, w - 2 * b, h - 2 * b, Math.max(1, r - b)];
-  roundRect(ctx, ...inner);
-  ctx.fillStyle = vGrad(ctx, inner[1], inner[1] + inner[3], well);
-  ctx.fill();
-  // recess: a dark line under the top rim and a faint light one above the bottom rim
-  ctx.lineWidth = 0.8;
-  ctx.strokeStyle = "rgba(0,0,0,0.55)";
-  ctx.beginPath();
-  ctx.moveTo(inner[0] + inner[4], inner[1] + 0.4);
-  ctx.lineTo(inner[0] + inner[2] - inner[4], inner[1] + 0.4);
-  ctx.stroke();
-  ctx.strokeStyle = "rgba(255,235,190,0.12)";
-  ctx.beginPath();
-  ctx.moveTo(inner[0] + inner[4], inner[1] + inner[3] - 0.4);
-  ctx.lineTo(inner[0] + inner[2] - inner[4], inner[1] + inner[3] - 0.4);
-  ctx.stroke();
+  const b = 1.5;
+  const inner = [x + b, y + b, w - 2 * b, h - 2 * b, Math.max(1, c - b * 0.42)];
+  chamfer(ctx, ...inner);
+  fill(...inner);
   return inner;
 }
 
@@ -225,11 +189,38 @@ function star(ctx, cx, cy, r) {
   ctx.closePath();
 }
 
-/**
- * Growth mark centred at (cx, cy), s px wide: one chevron up or down, two when growth is fast, a small diamond
- * when it is flat. Filled in green / red / parchment with a dark outline so it reads on any state colour.
- */
-function growthMark(ctx, cx, cy, s, g) {
+function hexagon(ctx, cx, cy, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 3;
+    ctx[i ? "lineTo" : "moveTo"](cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+  }
+  ctx.closePath();
+}
+
+function paintMedal(ctx, cx, cy, d, selected, capital, spec) {
+  const r = d / 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = rimColor(selected);
+  ctx.fill();
+  const fr = r - 1.3;
+  ctx.beginPath();
+  ctx.arc(cx, cy, fr, 0, Math.PI * 2);
+  ctx.fillStyle = BANNER.medalFace;
+  ctx.fill();
+  if (spec && !capital) {
+    drawIcon(ctx, spec.icon, cx, cy, fr * 1.5, { bg: spec.bg });
+    return;
+  }
+  const sr = fr * (capital ? 0.74 : 0.52);
+  if (capital) star(ctx, cx, cy + 0.3, sr);
+  else hexagon(ctx, cx, cy, sr);
+  ctx.fillStyle = BANNER.medalSym;
+  ctx.fill();
+}
+
+function growthMark(ctx, cx, cy, s, g, color) {
   const flat = Math.abs(g) < GROWTH_FLAT;
   const fast = Math.abs(g) >= GROWTH_FAST;
   const up = g >= 0;
@@ -242,10 +233,10 @@ function growthMark(ctx, cx, cy, s, g) {
     ctx.lineTo(cx - d, cy);
     ctx.closePath();
   } else {
-    const hw = s / 2, h = s * (fast ? 0.42 : 0.6), t = h * 0.55; // half width, height, stroke thickness
+    const hw = s / 2, h = s * (fast ? 0.42 : 0.6), t = h * 0.55;
     const dir = up ? -1 : 1;
     const one = (oy) => {
-      const Y = (v) => cy + oy + dir * (h / 2 - v); // v runs from the tip (0) to the back (h)
+      const Y = (v) => cy + oy + dir * (h / 2 - v);
       ctx.moveTo(cx, Y(0));
       ctx.lineTo(cx + hw, Y(h - t));
       ctx.lineTo(cx + hw, Y(h));
@@ -259,248 +250,205 @@ function growthMark(ctx, cx, cy, s, g) {
       one(h * 0.55);
     } else one(0);
   }
-  ctx.lineJoin = "round";
-  ctx.lineWidth = 1.6;
-  ctx.strokeStyle = "rgba(10,8,4,0.8)";
-  ctx.stroke();
-  ctx.fillStyle = flat ? "#e8dcb4" : up ? "#8ff07c" : "#ff8a72";
+  ctx.fillStyle = color;
   ctx.fill();
 }
 
-/** Text with a 1px drop shadow (or a light lift for dark text). */
-function liftedText(ctx, t, x, y, color, dark) {
-  ctx.fillStyle = dark ? "rgba(255,255,255,0.35)" : "rgba(0,0,0,0.75)";
-  ctx.fillText(t, x, y + 1);
+function plainText(ctx, t, x, y, color) {
   ctx.fillStyle = color;
   ctx.fillText(t, x, y);
 }
 
-const tabWidths = new Map(); // label → measured text width (the font is fixed)
+const tabWidths = new Map();
 function tabTextWidth(ctx, label) {
   let w = tabWidths.get(label);
   if (w == null) {
     ctx.save();
     ctx.font = TAB_FONT;
-    w = ctx.measureText(label.toUpperCase()).width + label.length * 0.5; // + the letter spacing
+    w = ctx.measureText(label.toUpperCase()).width + label.length * 0.5;
     ctx.restore();
     tabWidths.set(label, w);
   }
   return w;
 }
 
-/** The city-type tab: a small coloured ribbon above the plate, centred on it (W wide), its text in capitals. */
 function paintTab(ctx, ox, oy, W, badge) {
   const txt = badge.label.toUpperCase();
   const tw = Math.min(W - 16, Math.ceil(tabTextWidth(ctx, badge.label) + 12));
   const x = ox + (W - tw) / 2, y = oy - TAB_H + 1;
-  const col = badge.rgb;
   ctx.save();
-  ctx.shadowColor = "rgba(0,0,0,0.55)";
-  ctx.shadowBlur = 3;
-  ctx.shadowOffsetY = 1;
   roundRect(ctx, x, y, tw, TAB_H + 4, 3.5);
-  ctx.fillStyle = vGrad(ctx, y, y + TAB_H + 4, BRONZE);
+  ctx.fillStyle = BANNER.tab;
   ctx.fill();
   ctx.restore();
-  roundRect(ctx, x + 1.2, y + 1.2, tw - 2.4, TAB_H + 2, 2.6);
-  ctx.fillStyle = vGrad(ctx, y, y + TAB_H, [css(shade(col, 0.22)), css(col), css(shade(col, -0.35))]);
-  ctx.fill();
   ctx.save();
-  roundRect(ctx, x + 1.2, y + 1.2, tw - 2.4, TAB_H - 1.2, 2.6);
+  roundRect(ctx, x, y, tw, TAB_H - 1.2, 3.5);
   ctx.clip();
   ctx.font = TAB_FONT;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  const dark = luminance(col) > 0.36;
   if ("letterSpacing" in ctx) ctx.letterSpacing = "0.5px";
-  liftedText(ctx, txt, x + tw / 2, y + 1.2 + (TAB_H - 1.2) / 2 + 0.3, dark ? "#17110a" : "#fff8e6", dark);
+  plainText(ctx, txt, x + tw / 2, y + (TAB_H - 1.2) / 2 + 0.8, BANNER.tabText);
   ctx.restore();
 }
 
-/**
- * Paint one banner with its upper-left plate corner at (ox, oy). W = plate width, H = total height (both tiers).
- */
-function paintBanner(ctx, ox, oy, W, m, L, col, { selected, showYields, ptr = null, badge = null }) {
-  const NH = L.h;
-  if (badge) paintTab(ctx, ox, oy, W, badge); // first: the plate covers its foot
-  const metal = selected ? GOLD : BRONZE;
+function shadowOn(ctx) {
+  ctx.shadowColor = BANNER.shadow;
+  ctx.shadowBlur = 7;
+  ctx.shadowOffsetY = 2;
+}
+
+function steppedOutline(ctx, [ax0, ay0, ax1], y1, [bx0, bx1], y2, cTop, cLow) {
+  const pts = [[ax0, ay0, cTop], [ax1, ay0, cTop], [ax1, y1, 3], [bx1, y1, 3], [bx1, y2, cLow], [bx0, y2, cLow], [bx0, y1, 3], [ax0, y1, 3]];
+  const n = pts.length;
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const [x, y, c] = pts[i], [px, py] = pts[(i + n - 1) % n], [nx, ny] = pts[(i + 1) % n];
+    const k = Math.min(c, Math.hypot(px - x, py - y) / 2, Math.hypot(nx - x, ny - y) / 2);
+    const cut = (qx, qy) => { const d = Math.hypot(qx - x, qy - y) || 1; return [x + ((qx - x) / d) * k, y + ((qy - y) / d) * k]; };
+    const [sx, sy] = cut(px, py), [ex, ey] = cut(nx, ny);
+    if (i) ctx.lineTo(sx, sy); else ctx.moveTo(sx, sy);
+    ctx.lineTo(ex, ey);
+  }
+  ctx.closePath();
+}
+
+function paintSelection(ctx, ox, oy, bodyW, m, L, tiered, p) {
+  const out = 1.5 + 5 * (1 - p), c = L.cut;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(ox - 50, oy - 50, bodyW + 200, L.h + L.yieldH + 100);
+  ctx.arc(ox + bodyW, oy + L.h / 2, L.d / 2 + 1, 0, Math.PI * 2);
+  ctx.clip("evenodd");
+  ctx.globalAlpha *= p;
+  ctx.strokeStyle = BANNER.selected;
+  ctx.lineWidth = SELECT.width;
+  ctx.setLineDash(SELECT.dash);
+  ctx.lineJoin = "round";
+  const top = [ox - out, oy - out, ox + bodyW + out], by = oy + L.h + out;
+  if (tiered && m.parts.length) {
+    const tw = Math.min(bodyW - 10, m.tierW), tx = ox + (bodyW - tw) / 2;
+    steppedOutline(ctx, top, by, [tx - out, tx + tw + out], oy + L.h + L.yieldH - 2 + out, c + out, 3 + out);
+  } else {
+    chamfer(ctx, top[0], top[1], top[2] - top[0], by - top[1], c + out);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function paintBanner(ctx, ox, oy, W, m, L, { selected, showYields, ptr = null, badge = null }) {
+  const NH = L.h, c = L.cut, d = L.d;
+  const bodyW = W - m.over;
+  if (badge) paintTab(ctx, ox, oy, bodyW, badge);
+  const rim = rimColor(selected);
   const tierH = showYields && m.parts.length ? L.yieldH : 0;
   const bottom = oy + NH + (tierH ? tierH - 2 : 0);
+  const tw = Math.min(bodyW - 10, m.tierW), tx = ox + (bodyW - tw) / 2;
+  const cy = oy + NH / 2;
+  const mcx = ox + bodyW;
 
-  // soft drop shadow for both tiers and the pointer
   ctx.save();
-  ctx.shadowColor = "rgba(0,0,0,0.6)";
-  ctx.shadowBlur = 5;
-  ctx.shadowOffsetY = 2;
-  ctx.fillStyle = "rgba(0,0,0,0.9)";
-  roundRect(ctx, ox, oy, W, NH, 5);
+  shadowOn(ctx);
+  ctx.fillStyle = BANNER.plate;
+  chamfer(ctx, ox, oy, bodyW, NH, c);
   ctx.fill();
   if (tierH) {
-    const tw = Math.min(W - 10, m.tierW), tx = ox + (W - tw) / 2;
-    roundRect(ctx, tx, oy + NH - 4, tw, tierH + 2, 4);
+    chamfer(ctx, tx, oy + NH - 4, tw, tierH + 2, 3);
     ctx.fill();
   }
+  ctx.beginPath();
+  ctx.arc(mcx, cy, d / 2, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
-  if (selected) {
-    ctx.save();
-    ctx.shadowColor = "rgba(255,214,110,0.95)";
-    ctx.shadowBlur = 7;
-    ctx.strokeStyle = "rgba(255,226,140,0.9)";
-    ctx.lineWidth = 2;
-    roundRect(ctx, ox - 1, oy - 1, W + 2, NH + 2, 6);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // pointer down to the city
-  const pcx = ox + (ptr == null ? W / 2 : ptr);
+  const pcx = ox + (ptr == null ? bodyW / 2 : ptr);
   ctx.beginPath();
   ctx.moveTo(pcx - 4.5, bottom - 1);
   ctx.lineTo(pcx + 4.5, bottom - 1);
   ctx.lineTo(pcx, bottom + POINTER);
   ctx.closePath();
-  ctx.fillStyle = vGrad(ctx, bottom - 1, bottom + POINTER, [metal[1], metal[2]]);
+  ctx.fillStyle = BANNER.plate;
   ctx.fill();
-  ctx.lineWidth = 0.8;
-  ctx.strokeStyle = INK;
-  ctx.stroke();
 
-  // lower tier: yield row, tucked under the plate
   if (tierH) {
-    const tw = Math.min(W - 10, m.tierW), tx = ox + (W - tw) / 2, ty = oy + NH - 4;
-    const [ix, iy, iw, ih] = bevelFrame(ctx, tx, ty, tw, tierH + 2, 4, [metal[1], metal[2], metal[2]],
-      ["#0c1118", "#121a24"]);
+    const ty = oy + NH - 4;
+    const [ix, iy, iw, ih, ic] = chamferFrame(ctx, tx, ty, tw, tierH + 2, 3, rim, (x, y, w, h) => {
+      ctx.fillStyle = BANNER.plate;
+      ctx.fill();
+    });
     ctx.save();
-    roundRect(ctx, ix, iy, iw, ih, 3);
+    chamfer(ctx, ix, iy, iw, ih, ic);
     ctx.clip();
     ctx.font = L.yieldFont;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    const cy = iy + 2 + (ih - 2) / 2; // the top 2px sit under the plate
+    const yy = iy + 2 + (ih - 2) / 2;
     let yx = tx + (tw - m.yieldsW) / 2;
     m.parts.forEach((p, i) => {
       if (i) {
-        // a small diamond between entries
         const dx = yx - L.yieldGap / 2;
         ctx.beginPath();
-        ctx.moveTo(dx, cy - 1.8);
-        ctx.lineTo(dx + 1.8, cy);
-        ctx.lineTo(dx, cy + 1.8);
-        ctx.lineTo(dx - 1.8, cy);
+        ctx.moveTo(dx, yy - 1.8);
+        ctx.lineTo(dx + 1.8, yy);
+        ctx.lineTo(dx, yy + 1.8);
+        ctx.lineTo(dx - 1.8, yy);
         ctx.closePath();
-        ctx.fillStyle = "rgba(201,164,92,0.55)";
+        ctx.fillStyle = BANNER.line;
         ctx.fill();
       }
       const icx = yx + L.yieldIcon / 2;
-      if (!drawIcon(ctx, p.yd.icon || `y-${p.yd.key}`, icx, cy, L.yieldIcon,
-        { medallion: false, color: p.yd.color, shadow: false })) {
-        ctx.fillStyle = p.yd.color;
+      if (!drawIcon(ctx, p.yd.icon || `y-${p.yd.key}`, icx, yy, L.yieldIcon,
+        { medallion: false, color: BANNER.text, shadow: false })) {
+        ctx.fillStyle = BANNER.text;
         ctx.beginPath();
-        ctx.arc(icx, cy, 3.5, 0, Math.PI * 2);
+        ctx.arc(icx, yy, 3.5, 0, Math.PI * 2);
         ctx.fill();
       }
-      liftedText(ctx, p.t, yx + L.yieldIcon + 2, cy + 0.5, "#ece2c8", false);
+      plainText(ctx, p.t, yx + L.yieldIcon + 2, yy + 0.5, BANNER.text);
       yx += L.yieldIcon + 2 + p.w + L.yieldGap;
     });
     ctx.restore();
   }
 
-  // upper tier: the plate
-  const [ix, iy, iw, ih, ir] = bevelFrame(ctx, ox, oy, W, NH, 5, metal, ["#2b3849", "#18212d", "#0e141b"]);
-  ctx.save();
-  roundRect(ctx, ix, iy, iw, ih, ir);
-  ctx.clip();
-
-  // state-coloured cap with a chevron edge pointing at the name
-  const cx1 = ox + m.capW;
-  const chev = Math.min(5, NH * 0.24);
-  const capPath = () => {
-    ctx.beginPath();
-    ctx.moveTo(ix - 1, iy - 1);
-    ctx.lineTo(cx1 - chev, iy - 1);
-    ctx.lineTo(cx1, iy + ih / 2);
-    ctx.lineTo(cx1 - chev, iy + ih + 1);
-    ctx.lineTo(ix - 1, iy + ih + 1);
-    ctx.closePath();
-  };
-  capPath();
-  ctx.fillStyle = vGrad(ctx, iy, iy + ih, [css(shade(col, 0.3)), css(col), css(shade(col, -0.32))]);
-  ctx.fill();
-  // gloss on the cap's upper half
-  ctx.save();
-  capPath();
-  ctx.clip();
-  ctx.fillStyle = vGrad(ctx, iy, iy + ih * 0.5, ["rgba(255,255,255,0.28)", "rgba(255,255,255,0.04)"]);
-  ctx.fillRect(ix, iy, m.capW, ih * 0.5);
-  ctx.restore();
-  // chevron edge: a dark seam with a lit lip
-  ctx.lineWidth = 1.6;
-  ctx.strokeStyle = "rgba(0,0,0,0.6)";
-  ctx.beginPath();
-  ctx.moveTo(cx1 - chev + 0.8, iy - 1);
-  ctx.lineTo(cx1 + 0.8, iy + ih / 2);
-  ctx.lineTo(cx1 - chev + 0.8, iy + ih + 1);
-  ctx.stroke();
-  ctx.lineWidth = 0.8;
-  ctx.strokeStyle = "rgba(255,255,255,0.35)";
-  ctx.beginPath();
-  ctx.moveTo(cx1 - chev - 0.9, iy - 1);
-  ctx.lineTo(cx1 - 0.9, iy + ih / 2);
-  ctx.lineTo(cx1 - chev - 0.9, iy + ih + 1);
-  ctx.stroke();
-
-  // population, and the growth chevron beside it
-  ctx.textBaseline = "middle";
-  ctx.textAlign = "left";
-  ctx.font = L.pop;
-  const darkText = luminance(col) > 0.36;
-  const capMid = ox + (m.capW - chev * 0.5) / 2 + 0.5;
-  const px0 = Math.round(capMid - (m.popW + m.chevW) / 2);
-  liftedText(ctx, m.pop, px0, oy + NH / 2 + 0.5, darkText ? "#17110a" : "#fffaf0", darkText);
-  if (m.growth != null) growthMark(ctx, px0 + m.popW + 3 + L.chev / 2, oy + NH / 2, L.chev, m.growth);
-
-  // name in small caps, centred between the cap and the specialty medallion
-  const nx0 = cx1 + 6, nx1 = ox + W - 4 - m.specW;
-  let tx = (nx0 + nx1) / 2 - m.nameW / 2;
-  const ty = oy + NH / 2 + 0.5;
-  ctx.textAlign = "left";
-  if (m.capital) {
-    const sr = L.star / 2, scx = tx + sr, scy = ty - 0.5;
-    star(ctx, scx, scy + 0.8, sr);
-    ctx.fillStyle = "rgba(0,0,0,0.7)";
+  const [ix, iy, iw, ih] = chamferFrame(ctx, ox, oy, bodyW, NH, c, rim, (x, y, w, h) => {
+    ctx.fillStyle = BANNER.plate;
     ctx.fill();
-    star(ctx, scx, scy, sr);
-    ctx.fillStyle = vGrad(ctx, scy - sr, scy + sr, ["#fff3b8", "#e6b23c", "#a8761c"]);
-    ctx.fill();
-    tx += L.star + 3;
-  }
-  // small caps share one baseline: put it half a cap height (~0.7 em) below the optical centre
-  const nameCol = selected ? "#ffeaa6" : "#f4e8c8";
-  const base = ty + L.bigPx * 0.35;
+  });
+
+  const px0 = ox + m.padL;
+  const base = cy + L.numPx * 0.33;
+  ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
-  for (const r of m.runs) {
-    ctx.font = r.big ? L.big : L.small;
-    liftedText(ctx, r.t, tx, base, nameCol, false);
-    tx += r.w;
+  ctx.font = L.num;
+  plainText(ctx, m.pop, px0, base, BANNER.text);
+  let fx = px0 + m.popW;
+  if (m.unitTxt) {
+    ctx.font = L.unit;
+    plainText(ctx, m.unitTxt, fx + 2.5, base, BANNER.text);
+    fx += m.unitW + 2.5;
   }
+  if (m.growth != null) growthMark(ctx, fx + 3 + L.chev / 2, cy, L.chev, m.growth, BANNER.text);
 
-  // zoomed in the plate is as wide as the yield row: spell the growth out where there is room beside the name
-  if (showYields && m.growthTxt && (nx1 - nx0 - m.nameW) / 2 > m.growthW + 10) {
-    ctx.font = L.yieldFont;
-    ctx.textAlign = "right";
-    ctx.textBaseline = "middle";
-    liftedText(ctx, m.growthTxt, nx1 - 3, ty, m.growth >= 0 ? "#9be88f" : "#ff9a8a", false);
-  }
-  ctx.restore();
+  const dvx = px0 + m.figW + 7;
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = BANNER.line;
+  ctx.beginPath();
+  ctx.moveTo(dvx, iy + 4);
+  ctx.lineTo(dvx, iy + ih - 4);
+  ctx.stroke();
 
-  // most specialised industry, as a medallion set into the right end of the plate
-  if (m.spec) drawIcon(ctx, m.spec.icon, ox + W - 2.5 - L.spec / 2, oy + NH / 2, L.spec, { bg: m.spec.bg });
+  const nz0 = dvx + 8, nz1 = mcx - d / 2 - 5;
+  let tx0 = (nz0 + nz1) / 2 - m.nameW / 2;
+  const nbase = cy + 0.5 + L.bigPx * 0.35;
+  ctx.font = L.big;
+  setTrack(ctx, L.bigPx);
+  plainText(ctx, m.name, tx0, nbase, BANNER.text);
+  setTrack(ctx, 0);
+
+  paintMedal(ctx, mcx, cy, d, selected, m.capital, m.spec);
 }
 
-// --- sprite cache ---------------------------------------------------------------------------------------------------
-
 const SPRITE_MAX = 500;
-const sprites = new Map(); // key -> {m, canvas, cssW, cssH}
+const sprites = new Map();
 
 function newCanvas(w, h) {
   if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(w, h);
@@ -511,29 +459,26 @@ function newCanvas(w, h) {
   return cv;
 }
 
-function bannerSprite(key, m, L, col, W, H, scale, flags) {
+function bannerSprite(key, m, L, W, H, scale, flags) {
   let sp = sprites.get(key);
   if (sp && sp.m === m) {
     sprites.delete(key);
     sprites.set(key, sp);
     return sp;
   }
-  const top = flags.badge ? TAB_H : 0; // the tab stands above the plate
+  const top = flags.badge ? TAB_H : 0;
   const cssW = W + PAD * 2, cssH = H + PAD * 2 + POINTER + top;
   const canvas = newCanvas(Math.ceil(cssW * scale), Math.ceil(cssH * scale));
   const c = canvas && canvas.getContext("2d");
   if (!c) return null;
   c.scale(scale, scale);
-  paintBanner(c, PAD, PAD + top, W, m, L, col, flags);
+  paintBanner(c, PAD, PAD + top, W, m, L, flags);
   sp = { m, canvas, cssW, cssH };
   sprites.set(key, sp);
   if (sprites.size > SPRITE_MAX) sprites.delete(sprites.keys().next().value);
   return sp;
 }
 
-// --- public ---------------------------------------------------------------------------------------------------------
-
-/** Is `city` one of state.bannerFocus: true (the selected city), a city, an id, or an array / Set of those? */
 function inFocus(focus, city, sel) {
   if (focus === true) return city === sel;
   if (focus instanceof Set) return focus.has(city) || focus.has(city.id);
@@ -542,45 +487,89 @@ function inFocus(focus, city, sel) {
   return focus === city.id;
 }
 
-const badgeRGB = new Map(); // "#rrggbb" → [r, g, b]
-/** The city's type badge from state.cityBadges, with its colour as rgb; null when it has none. */
+export function bannerCities(cities) {
+  const best = new Map();
+  for (const c of cities) {
+    if (c.cell == null) continue;
+    const b = best.get(c.cell);
+    const p = sizeOf(c), bp = b ? sizeOf(b) : 0;
+    if (!b || p > bp || (p === bp && c.name < b.name)) best.set(c.cell, c);
+  }
+  return cities.filter((c) => c.cell != null && best.get(c.cell) === c);
+}
+function spitLabel(ctx, city, sx, sy, Rpx, placed, blocked) {
+  const text = city.name;
+  ctx.save();
+  ctx.font = `700 12px ${CAPS}`;
+  ctx.textBaseline = "middle";
+  const tw = Math.ceil(ctx.measureText(text).width);
+  const h = 14, drop = Math.max(10, Rpx * 0.55);
+  const spots = [[sx - tw / 2, sy + drop], [sx + Rpx * 0.7, sy + 2], [sx - Rpx * 0.7 - tw, sy + 2]];
+  for (const [x, y] of spots) {
+    const rect = { x: x - 4, y: y - h / 2 - 2, w: tw + 8, h: h + 4 };
+    if (blocked(rect)) continue;
+    placed.push(rect);
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = rgba(NAVY, 0.85);
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = MAP.labelOnWater;
+    ctx.fillText(text, x, y);
+    break;
+  }
+  ctx.restore();
+}
+
+const bannerLists = new WeakMap();
+const spitLists = new WeakMap();
+const SPIT_BANNER_RPX = 20;
+function spitList(cities) {
+  let l = spitLists.get(cities);
+  if (!l) {
+    const all = bannerList(cities), extras = all.filter((c) => c.tier === "town" && c.placement === "spit");
+    spitLists.set(cities, (l = { extras, order: extras.concat(all.filter((c) => !extras.includes(c))) }));
+  }
+  return l;
+}
+const roughlyOnScreen = (cam, sx, sy) => !(sx < -200 || sy < -80 || sx > cam.w + 200 || sy > cam.h + 100);
+const onScreenRough = (cam, grid, c) => roughlyOnScreen(cam, ...cam.toScreen(grid.cx(c.cell), grid.cy(c.cell)));
+const tierOf = (c) => (c.capital ? 0 : c.voivodeship_seat ? 1 : 2);
+export function bannerOrder(cities) {
+  return bannerCities(cities).sort((a, b) => tierOf(a) - tierOf(b) || sizeOf(b) - sizeOf(a) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+export function bannerCut(ordered, Rpx) {
+  return ordered.slice(0, bannerRankLimit(Rpx));
+}
+function bannerList(cities) {
+  let l = bannerLists.get(cities);
+  if (!l) bannerLists.set(cities, (l = bannerOrder(cities)));
+  return l;
+}
+
+if (typeof document !== "undefined" && document.fonts?.load) {
+  const faces = [`700 16px ${SERIF}`, `600 12px ${SERIF}`, `700 12px ${CAPS}`, `600 10px ${SANS}`, `700 8px ${SANS}`];
+  Promise.all(faces.map((f) => document.fonts.load(f, "Aa0Łł").catch(() => null)))
+    .then(() => document.fonts.ready)
+    .then(() => {
+      metrics.clear();
+      sprites.clear();
+      globalThis.dispatchEvent?.(new Event("map:fonts"));
+    });
+}
+
 function badgeFor(badges, city) {
   const b = badges.get?.(city.id);
   if (!b || !b.label) return null;
-  let rgb = badgeRGB.get(b.color);
-  if (!rgb) {
-    const n = /^#[0-9a-f]{6}$/i.test(b.color || "") ? parseInt(b.color.slice(1), 16) : 0x6a7484;
-    rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-    badgeRGB.set(b.color, rgb);
-  }
-  return { label: b.label, color: b.color, rgb };
+  return { label: b.label, color: b.color };
 }
 
-/** Population floor for a hex radius in screen px: national view shows the big metros, close zoom everything. */
-function popFloor(Rpx) {
-  return Rpx < 5 ? 2e6 : Rpx < 8 ? 7e5 : Rpx < 14 ? 2.5e5 : Rpx < 24 ? 1.5e5 : Rpx < 40 ? 1e5 : Rpx < 70 ? 4e4 : 0;
-}
-
-/**
- * Draw the banners and return the hit list: [{x, y, w, h, city, specialty}] in screen css px.
- * `nation` (nation.json) is optional; it falls back to state.nation. Without it there is no specialty icon.
- *
- * State read: selectedCity (placed first whatever its size, gold frame, tiered when zoomed in), hoverCell (that
- * cell's city gets the yield tier when its banner is shown, at full opacity), and bannerFocus (optional: true for the
- * selected city, or a city / id / array / Set; while set, the other banners fade to 35% and only focus cities get
- * the yield tier, for the City View). A tiered banner that would collide falls back to the one-line plate.
- * cityBadges (optional Map id → {label, color "#rrggbb"}): a tiered banner of such a city carries its city-type tab
- * above the plate (the hit rect includes it).
- * bannerBounds (optional {x0, x1} css px): plates of cities near or just past those edges (default: the screen) are
- * slid inside them, with the pointer still aimed at the city.
- */
-export function drawBanners(ctx, cam, w, state, yields, nation = state.nation) {
+export function drawBanners(ctx, cam, w, state, yields, nation = state.nation, dry = false) {
   const { grid } = w;
   const Rpx = grid.R * cam.scale;
-  const minPop = popFloor(Rpx);
+  const cities = bannerList(state.cities);
+  const allowed = new Set(bannerCut(cities.filter((c) => c.cell != null && onScreenRough(cam, grid, c)), Rpx));
   const showYields = Rpx > 24;
   const L = Rpx < 8 ? LAYOUTS.compact : LAYOUTS.full;
-  // count budget: about 0.3 plates per plate-sized patch of screen (the plates themselves stay well under that)
   const unit = L === LAYOUTS.compact ? 170 * 50 : 320 * 90;
   const budget = Math.max(6, Math.round(((cam.w * cam.h) / unit) * 0.3));
   const tierMax = Math.max(3, Math.min(TIER_MAX, Math.round((cam.w * cam.h) / TIER_AREA)));
@@ -591,86 +580,122 @@ export function drawBanners(ctx, cam, w, state, yields, nation = state.nation) {
   const sel = state.selectedCity || null;
   const hov = state.hoverCell >= 0 ? w.cityByCell?.get(state.hoverCell) ?? null : null;
   const focus = state.bannerFocus || null;
-  const cities = state.cities;
-  // Horizontal room for plates: the screen, or state.bannerBounds {x0, x1} (css px) beside an open dock.
-  const bx0 = state.bannerBounds?.x0 ?? 0, bx1 = state.bannerBounds?.x1 ?? cam.w;
-  const badges = state.cityBadges || null; // Map id → {label, color}: the city-type tab on tiered banners
+  const spits = Rpx >= SPIT_BANNER_RPX ? spitList(state.cities) : null;
+  const extras = spits ? spits.extras : [];
+  const bounds = state.bannerBounds || null;
+  const badges = state.cityBadges || null;
   const blocked = (r) => placed.some((p) => r.x < p.x + p.w && p.x < r.x + r.w && r.y < p.y + p.h && p.y < r.y + r.h);
-  let shown = 0, tiers = 0;
+  let shown = 0, tiers = 0, filled = 0;
+  const fillMax = Math.round(budget * FILL_SHARE);
 
-  for (let k = sel ? -1 : 0; k < cities.length; k++) {
-    const pinned = k < 0; // the selected city goes first, whatever its size
-    const city = pinned ? sel : cities[k];
+  const memo = state.bannerMemo || null;
+  const memoKey = `${cam.scale}|${cam.w}|${cam.h}|${L.name}`;
+  const kept = memo && memo.hold && memo.key === memoKey && memo.cities === state.cities && memo.focus === focus ? memo.placed : null;
+  const next = memo && !dry ? new Map() : null;
+  const ranked = spits ? spits.order : cities;
+  const first = (c) => kept.has(c) || tierOf(c) < 2;
+  const order = kept ? [...ranked.filter(first), ...ranked.filter((c) => !first(c))] : ranked;
+  const extraSet = new Set(extras);
+  const n = order.length;
+  for (let step = sel ? -1 : 0; step < (Rpx >= FILL_RPX ? 2 * n : n); step++) {
+    const k = step < 0 ? -1 : step % n;
+    const filling = step >= n;
+    const pinned = k < 0;
+    const city = pinned ? sel : order[k];
+    const extra = !pinned && extraSet.has(city);
+    const was = kept ? kept.get(city) : undefined;
     if (!pinned) {
-      if (city === sel) continue; // already placed
-      if (city.population < minPop || shown >= budget) break; // cities are sorted by population
+      if (city === sel || (sel && city.cell === sel.cell)) continue;
+      if (filling) {
+        if (filled >= fillMax) break;
+        if (extra || city.tier !== "city") continue;
+      } else if (was?.fill) {
+        continue;
+      } else if (!extra && was === undefined) {
+        if (!allowed.has(city)) continue;
+        if (shown >= budget) { if (!(kept && tierOf(city) < 2)) step = n - 1; continue; }
+      }
     }
     if (city.cell == null) continue;
     const [sx, sy] = cam.toScreen(grid.cx(city.cell), grid.cy(city.cell));
-    if (sx < -200 || sy < -80 || sx > cam.w + 200 || sy > cam.h + 100) continue;
+    if (!roughlyOnScreen(cam, sx, sy)) continue;
+    if (filling && (!(sx >= 0 && sx <= cam.w && sy >= 0 && sy <= cam.h))) continue;
 
     const focused = focus == null || inFocus(focus, city, sel);
     const m = measure(ctx, city, yields, nation, L);
-    // the yield tier: the selected and hovered cities, then the biggest few in view (or the focus cities)
-    const tierOk = pinned || city === hov || (focus != null ? focused : tiers < tierMax);
-    let tiered = showYields && m.parts.length > 0 && tierOk;
+    const baseOk = was !== undefined ? was.row : focus != null ? focused : tiers < tierMax;
+    const tierOk = pinned || city === hov || baseOk;
+    let tiered = showYields && m.parts.length > 0 && tierOk && !extra;
     const badge0 = badges && showYields ? badgeFor(badges, city) : null;
     let width, height, x, y, rect, ptr, tab;
     const layout = () => {
-      width = Math.ceil(tiered ? Math.max(m.plateW, m.tierW + 12) : m.plateW);
+      width = Math.ceil(tiered ? Math.max(m.plateW, m.tierW + 12 + m.over) : m.plateW);
       height = L.h + (tiered ? L.yieldH - 2 : 0);
       x = Math.round(sx - width / 2);
-      // A city near the screen edge keeps its whole plate on screen; the pointer still aims at the city.
       ptr = null;
-      if (sx >= bx0 - 24 && sx <= bx1 + 24 && bx1 - bx0 > width + 16) {
-        const cx = Math.max(bx0 + EDGE, Math.min(bx1 - EDGE - width, x));
+      if (bounds && sx >= bounds.x0 - 24 && sx <= bounds.x1 + 24 && bounds.x1 - bounds.x0 > width + 16) {
+        const cx = Math.max(bounds.x0 + EDGE, Math.min(bounds.x1 - EDGE - width, x));
         if (cx !== x) {
           x = cx;
-          ptr = Math.round(Math.max(9, Math.min(width - 9, sx - x))); // at the plate's end when the city is just off screen
+          ptr = Math.round(Math.max(9, Math.min(width - 9, sx - x)));
         }
       }
-      // Full city tiles (towers, the capitol dome) stand taller than a dot: lift the plate clear of them.
       y = Math.round(sy - Math.max(10, Rpx * (cityIsDot(city, Rpx) ? 0.55 : 0.75)) - height);
       tab = tiered && badge0 ? TAB_H : 0;
       rect = { x: x - GAP_X, y: y - GAP_Y - tab, w: width + 2 * GAP_X, h: height + POINTER + 2 * GAP_Y + tab };
     };
     layout();
-    if (blocked(rect) && tiered) {
-      tiered = false; // no room for the yield row: try the one-line plate
+    const fillBlocked = () => filling && !was?.fill && blocked({ x: rect.x - FILL_AIR, y: rect.y - FILL_AIR, w: rect.w + 2 * FILL_AIR, h: rect.h + 2 * FILL_AIR });
+    if ((blocked(rect) || fillBlocked()) && tiered) {
+      tiered = false;
       layout();
     }
-    if (blocked(rect)) continue;
-    placed.push(rect);
+    if (blocked(rect) || fillBlocked()) {
+      if (extra && !dry) spitLabel(ctx, city, sx, sy, Rpx, placed, blocked);
+      continue;
+    }
     const onScreen = x + width > 0 && x < cam.w && y + height > 0 && y < cam.h;
+    if (kept && was === undefined && !pinned && !onScreen) continue;
+    placed.push(rect);
+    next?.set(city, { row: tiered && baseOk, fill: filling });
+    if (filling) filled++;
     if (!pinned && onScreen) {
       shown++;
       if (tiered && city !== hov) tiers++;
     }
 
-    const col = w.stateColor[w.raw.owner[city.cell]] || [190, 190, 190];
-    const selected = sel === city;
-    const dimmed = !selected && w.dim && w.dim[city.cell];
-    const alpha = Math.min(focused || city === hov ? 1 : FOCUS_FADE, dimmed ? 0.5 : 1);
-    const badge = tab ? badge0 : null;
-    const flags = { selected, showYields: tiered, ptr, badge };
-    const key = `${city.id}|${L.name}|${tiered ? 1 : 0}|${selected ? 1 : 0}|${scale}|${col.join(",")}|${width}|${ptr ?? ""}|${badge ? `${badge.label}|${badge.color}` : ""}`;
-    const sp = bannerSprite(key, m, L, col, width, height, scale, flags);
-    if (alpha < 1) ctx.globalAlpha = alpha;
-    if (sp) {
-      let dx = x - PAD, dy = y - PAD - tab;
-      if (t && t.b === 0 && t.c === 0 && t.a > 0 && t.d > 0) {
-        dx = (Math.round(t.a * dx + t.e) - t.e) / t.a;
-        dy = (Math.round(t.d * dy + t.f) - t.f) / t.d;
+    if (!dry) {
+      const selected = sel === city;
+      const dimmed = !selected && w.dim && w.dim[city.cell];
+      const alpha = Math.min(focused || city === hov ? 1 : FOCUS_FADE, dimmed ? 0.5 : 1);
+      const badge = tab ? badge0 : null;
+      const flags = { selected: false, showYields: tiered, ptr, badge };
+      const key = `${city.id}|${L.name}|${tiered ? 1 : 0}|${scale}|${width}|${ptr ?? ""}|${badge ? `${badge.label}|${badge.color}` : ""}`;
+      const sp = bannerSprite(key, m, L, width, height, scale, flags);
+      if (alpha < 1) ctx.globalAlpha = alpha;
+      if (sp) {
+        let dx = x - PAD, dy = y - PAD - tab;
+        if (t && t.b === 0 && t.c === 0 && t.a > 0 && t.d > 0) {
+          dx = (Math.round(t.a * dx + t.e) - t.e) / t.a;
+          dy = (Math.round(t.d * dy + t.f) - t.f) / t.d;
+        }
+        ctx.drawImage(sp.canvas, dx, dy, sp.cssW, sp.cssH);
+      } else {
+        ctx.save();
+        paintBanner(ctx, x, y, width, m, L, flags);
+        ctx.restore();
       }
-      ctx.drawImage(sp.canvas, dx, dy, sp.cssW, sp.cssH);
-    } else {
-      ctx.save();
-      paintBanner(ctx, x, y, width, m, L, col, flags);
-      ctx.restore();
+      if (selected) paintSelection(ctx, x, y, width - m.over, m, L, tiered, selectionProgress(city.id, performance.now()));
+      ctx.globalAlpha = 1;
     }
-    ctx.globalAlpha = 1;
-
     hits.push({ x, y: y - tab, w: width, h: height + tab, city, specialty: m.spec?.key ?? null });
   }
+  if (next) Object.assign(memo, { key: memoKey, cities: state.cities, focus, placed: next });
   return hits;
+}
+
+export const stillBanners = (state, cssW) => ({ ...state, bannerMemo: null, bannerBounds: { x0: 0, x1: cssW } });
+
+export function bannerRects(ctx, cam, w, state, yields, nation) {
+  return drawBanners(ctx, cam, w, state, yields, nation, true).map((h) => ({ x: h.x, y: h.y, w: h.w, h: h.h + POINTER }));
 }

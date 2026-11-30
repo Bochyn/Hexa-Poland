@@ -1,18 +1,3 @@
-// A minimal MP4 (ISO BMFF) muxer for one H.264 video track and an optional AAC audio track, written for the trailer
-// page (no dependencies).
-//
-//   muxMp4({width, height, timescale, avcC, samples: [{data: Uint8Array, duration, key}], audio?}) → Uint8Array
-//     audio     {sampleRate, channels, asc, samples: [{data, duration}], skip, duration}: see muxMp4 below
-//     avcC      the encoder's decoderConfig.description (an AVCDecoderConfigurationRecord)
-//     samples   in decode order, each an AVC access unit in length-prefixed ("avc") format; duration in timescale
-//               ticks. There are no B-frames (decode order = presentation order), so no ctts box is written.
-//   Layout: ftyp, moov, mdat ("faststart": the index comes first, so players and uploaders can stream it).
-//   Video alone: all samples in one chunk (stsc has one entry, stco one offset). With audio: both tracks in chunks
-//   of about a second, interleaved. co64 is used if the file passes 4 GB.
-//
-//   parseBoxes(bytes) → [{type, start, size, children?, ...fields}]   a small reader for the boxes written here,
-//   used by the self-test (mp4.test.js) and handy for checking a file in the console.
-
 const enc = new TextEncoder();
 
 class Writer {
@@ -46,7 +31,6 @@ class Writer {
   }
 }
 
-/** A box: 4-char type and a body (Uint8Array or array of them). */
 function box(type, ...body) {
   const w = new Writer();
   let n = 8;
@@ -55,7 +39,6 @@ function box(type, ...body) {
   for (const b of body) w.bytes(b);
   return w.out();
 }
-/** A full box: version + flags, then the body. */
 function fullBox(type, version, flags, ...body) {
   const vf = new Writer().u8(version).u8(flags >> 16).u8(flags >> 8).u8(flags).out();
   return box(type, vf, ...body);
@@ -69,18 +52,18 @@ function ftyp() {
 
 function mvhd(movieTs, movieDur, nextId = 2) {
   const w = new Writer();
-  w.u32(0).u32(0).u32(movieTs).u32(movieDur); // creation, modification, timescale, duration
-  w.u32(0x00010000).u16(0x0100).zeros(10); // rate 1.0, volume 1.0, reserved
-  w.bytes(matrix()).zeros(24).u32(nextId); // matrix, pre_defined, next_track_ID
+  w.u32(0).u32(0).u32(movieTs).u32(movieDur);
+  w.u32(0x00010000).u16(0x0100).zeros(10);
+  w.bytes(matrix()).zeros(24).u32(nextId);
   return fullBox("mvhd", 0, 0, w.out());
 }
 
 function tkhd(id, movieDur, width, height, audio) {
   const w = new Writer();
-  w.u32(0).u32(0).u32(id).u32(0).u32(movieDur); // creation, modification, track_ID, reserved, duration
-  w.zeros(8).u16(0).u16(0).u16(audio ? 0x0100 : 0).u16(0); // reserved, layer, alternate_group, volume, reserved
+  w.u32(0).u32(0).u32(id).u32(0).u32(movieDur);
+  w.zeros(8).u16(0).u16(0).u16(audio ? 0x0100 : 0).u16(0);
   w.bytes(matrix()).u32(width << 16).u32(height << 16);
-  return fullBox("tkhd", 0, 3, w.out()); // enabled | in movie
+  return fullBox("tkhd", 0, 3, w.out());
 }
 
 function mdhd(ts, dur) {
@@ -94,22 +77,21 @@ function hdlr(type, name) {
 
 function avc1(width, height, avcC, colr) {
   const w = new Writer();
-  w.zeros(6).u16(1); // reserved, data_reference_index
-  w.u16(0).u16(0).zeros(12); // pre_defined, reserved, pre_defined[3]
+  w.zeros(6).u16(1);
+  w.u16(0).u16(0).zeros(12);
   w.u16(width).u16(height);
-  w.u32(0x00480000).u32(0x00480000).u32(0).u16(1); // 72 dpi, reserved, frame_count
-  const name = new Uint8Array(32); // compressorname: Pascal string, padded
+  w.u32(0x00480000).u32(0x00480000).u32(0).u16(1);
+  const name = new Uint8Array(32);
   const nm = enc.encode("AVC Coding");
   name[0] = nm.length;
   name.set(nm, 1);
-  w.bytes(name).u16(0x0018).i16(-1); // depth, pre_defined
+  w.bytes(name).u16(0x0018).i16(-1);
   const kids = [box("avcC", avcC)];
   if (colr) kids.push(colr);
   kids.push(box("pasp", new Writer().u32(1).u32(1).out()));
   return box("avc1", w.out(), ...kids);
 }
 
-/** An MPEG-4 descriptor: tag, size (one byte; everything here is < 128 bytes), body. */
 function desc(tag, ...body) {
   const n = body.reduce((a, b) => a + b.length, 0);
   if (n > 127) throw new Error("muxMp4: descriptor too long");
@@ -118,23 +100,21 @@ function desc(tag, ...body) {
   return w.out();
 }
 
-/** mp4a sample entry with its esds (ES_Descriptor → DecoderConfigDescriptor (AAC, audio) → AudioSpecificConfig). */
 function mp4a(a) {
   const w = new Writer();
-  w.zeros(6).u16(1); // reserved, data_reference_index
-  w.zeros(8).u16(a.channels).u16(16).u16(0).u16(0).u32(a.sampleRate << 16); // reserved, channelcount, samplesize, pre_defined, reserved, samplerate 16.16
+  w.zeros(6).u16(1);
+  w.zeros(8).u16(a.channels).u16(16).u16(0).u16(0).u32(a.sampleRate << 16);
   const maxSize = Math.max(...a.samples.map((s) => s.data.length));
   const durSec = a.samples.reduce((t, s) => t + s.duration, 0) / a.sampleRate;
   const avg = Math.round((a.samples.reduce((t, s) => t + s.data.length, 0) * 8) / durSec);
   const maxRate = Math.max(avg, Math.round((maxSize * 8 * a.sampleRate) / 1024));
   const dcd = desc(4,
-    new Writer().u8(0x40).u8((0x05 << 2) | 1).u8(maxSize >> 16).u16(maxSize & 0xffff).u32(maxRate).u32(avg).out(), // AAC, audio stream, bufferSizeDB, max/avg bitrate
+    new Writer().u8(0x40).u8((0x05 << 2) | 1).u8(maxSize >> 16).u16(maxSize & 0xffff).u32(maxRate).u32(avg).out(),
     desc(5, a.asc));
-  const es = desc(3, new Writer().u16(0).u8(0).out(), dcd, desc(6, Uint8Array.of(2))); // ES_ID, flags; SLConfig predefined=2
+  const es = desc(3, new Writer().u16(0).u8(0).out(), dcd, desc(6, Uint8Array.of(2)));
   return box("mp4a", w.out(), fullBox("esds", 0, 0, es));
 }
 
-// nclx colour box from a VideoColorSpaceInit-like object (codes per ISO/IEC 23091-2); null when unknown.
 const PRIMARIES = { bt709: 1, bt470bg: 5, smpte170m: 6, bt2020: 9, smpte432: 12 };
 const TRANSFER = { bt709: 1, smpte170m: 6, iec61966_2_1: 13, "iec61966-2-1": 13, linear: 8, pq: 16, hlg: 18 };
 const MATRIXC = { rgb: 0, bt709: 1, bt470bg: 5, smpte170m: 6, bt2020_ncl: 9 };
@@ -148,7 +128,6 @@ function colrBox(cs) {
 function stbl(tr, useCo64) {
   const { samples } = tr;
   const stsd = fullBox("stsd", 0, 0, new Writer().u32(1).out(), tr.entry);
-  // stts: run-length of durations
   const runs = [];
   for (const s of samples) {
     const last = runs[runs.length - 1];
@@ -161,7 +140,6 @@ function stbl(tr, useCo64) {
   samples.forEach((s, i) => (s.key ?? true) && keys.push(i + 1));
   const stss = new Writer().u32(keys.length);
   for (const k of keys) stss.u32(k);
-  // stsc: a new entry wherever the number of samples per chunk changes
   const sc = [];
   tr.chunks.forEach((c, i) => { if (!sc.length || sc[sc.length - 1][1] !== c.count) sc.push([i + 1, c.count]); });
   const stsc = new Writer().u32(sc.length);
@@ -170,8 +148,6 @@ function stbl(tr, useCo64) {
   for (const s of samples) stsz.u32(s.data.length);
   const co = new Writer().u32(tr.chunks.length);
   for (const c of tr.chunks) (useCo64 ? co.u64(c.offset) : co.u32(c.offset));
-  // AAC: every frame needs the one before it to decode cleanly (MDCT overlap), signalled as a 'roll' sample group
-  // with roll_distance -1, as Apple's and other muxers write it; players use it with the edit list to handle priming.
   const roll = tr.kind === "soun" ? [
     fullBox("sgpd", 1, 0, new Writer().str("roll").u32(2).u32(1).i16(-1).out()),
     fullBox("sbgp", 0, 0, new Writer().str("roll").u32(1).u32(samples.length).u32(1).out()),
@@ -180,7 +156,6 @@ function stbl(tr, useCo64) {
     stsd,
     ...roll,
     fullBox("stts", 0, 0, stts.out()),
-    // Every sample a keyframe → stss is omitted (that is what its absence means).
     ...(keys.length < samples.length ? [fullBox("stss", 0, 0, stss.out())] : []),
     fullBox("stsc", 0, 0, stsc.out()),
     fullBox("stsz", 0, 0, stsz.out()),
@@ -201,7 +176,6 @@ function trak(tr, useCo64) {
   const minf = box("minf", head, box("dinf", dref), stbl(tr, useCo64));
   const mdia = box("mdia", mdhd(tr.timescale, dur), audio ? hdlr("soun", "SoundHandler") : hdlr("vide", "VideoHandler"), minf);
   const kids = [tkhd(tr.id, tr.movieDur, tr.width || 0, tr.height || 0, audio)];
-  // an edit list skips the encoder's priming samples, so the audio starts exactly at 0 and lasts movieDur
   if (tr.skip != null) {
     const el = new Writer().u32(1).u32(tr.movieDur).u32(tr.skip).u16(1).u16(0);
     kids.push(box("edts", fullBox("elst", 0, 0, el.out())));
@@ -214,7 +188,6 @@ function moov(tracks, useCo64) {
   return box("moov", mvhd(MOVIE_TS, movieDur, tracks.length + 1), ...tracks.map((t) => trak(t, useCo64)));
 }
 
-/** Split a track's samples into chunks of about `sec` seconds: [{first, count, start (s), bytes}]. */
 function chunkTrack(tr, sec) {
   const chunks = [];
   let t = 0, cur = null;
@@ -228,15 +201,6 @@ function chunkTrack(tr, sec) {
   return chunks;
 }
 
-/**
- * muxMp4({width, height, timescale, avcC, colorSpace?, samples, audio?}) → Uint8Array
- *   audio = {sampleRate, channels, asc, samples: [{data, duration}], skip, duration}
- *     asc       the AAC AudioSpecificConfig (the encoder's decoderConfig.description)
- *     skip      encoder priming samples to skip at the start (written as an edit list)
- *     duration  the audio's real length in samples (the edit's length; the stream itself is longer by the priming
- *               and the last frame's padding)
- * With audio, the two tracks are interleaved in mdat in chunks of about a second (video first in each second).
- */
 export function muxMp4(o) {
   if (!o.samples?.length) throw new Error("muxMp4: no samples");
   if (!(o.avcC instanceof Uint8Array)) o = { ...o, avcC: new Uint8Array(o.avcC) };
@@ -263,7 +227,6 @@ export function muxMp4(o) {
   const dataLen = chunks.reduce((s, c) => s + c.bytes, 0);
   const bigMdat = dataLen + 8 > 0xffffffff;
   const mdatHead = bigMdat ? 16 : 8;
-  // moov's size does not depend on the offsets' values (stco is fixed width), so measure once and place.
   for (const c of chunks) c.offset = 0;
   const probe = moov(tracks, false);
   const useCo64 = head.length + probe.length + mdatHead + dataLen > 0xffffffff;
@@ -296,8 +259,6 @@ export function muxMp4(o) {
   return out;
 }
 
-// --- reader (for tests and checks) ---------------------------------------------------------------------------------
-
 const CONTAINERS = new Set(["moov", "trak", "mdia", "minf", "dinf", "stbl", "edts"]);
 
 export function parseBoxes(bytes, start = 0, end = bytes.length) {
@@ -324,7 +285,7 @@ export function parseBoxes(bytes, start = 0, end = bytes.length) {
     else if (type === "mdhd") Object.assign(b, { timescale: u32(12), duration: u32(16) });
     else if (type === "hdlr") b.handler = dec.decode(bytes.subarray(body + 8, body + 12));
     else if (type === "stsd") {
-      const e = body + 8; // first entry
+      const e = body + 8;
       b.format = dec.decode(bytes.subarray(e + 4, e + 8));
       if (b.format === "mp4a") {
         b.channels = dv.getUint16(e + 8 + 16);
@@ -347,7 +308,6 @@ export function parseBoxes(bytes, start = 0, end = bytes.length) {
     } else if (type === "smhd") {
       b.balance = dv.getInt16(body + 4);
     } else if (type === "esds") {
-      // walk the descriptors: 3 (ES) → 4 (DecoderConfig) → 5 (DecoderSpecificInfo = AudioSpecificConfig)
       const walk = (q, stop) => {
         while (q < stop) {
           const tag = bytes[q++];
@@ -395,13 +355,11 @@ export function parseBoxes(bytes, start = 0, end = bytes.length) {
   return out;
 }
 
-/** The trak boxes of a parsed file, as {handler, boxes} (find a track's own boxes with findBox(t.boxes, …)). */
 export function tracksOf(top) {
   const mv = top.find((b) => b.type === "moov");
   return (mv?.children || []).filter((b) => b.type === "trak").map((t) => ({ handler: findBox(t.children, "hdlr")?.handler, boxes: t.children }));
 }
 
-/** Depth-first find of the first box of `type`. */
 export function findBox(boxes, type) {
   for (const b of boxes) {
     if (b.type === type) return b;

@@ -1,31 +1,11 @@
-// icons.js — single-source vector icon set for canvas and DOM.
-//
-// Every icon is drawn in a 24x24 box as one or more SVG path strings. Filled
-// paths use the even-odd rule, so a sub-path inside another one cuts a hole
-// (that is how flasks get empty glass, books get spines, etc.). Overlapping
-// solid parts are kept in separate path entries so they never cancel out.
-//
-// Glyphs are two-tone. Each path entry is one of three layers, painted in this order:
-//   tone   (T / TS)  secondary parts (the person behind, smoke, a box's shaded side) at ~55% of the glyph colour
-//   main   (F / S)   the glyph itself, in the glyph colour (a soft top-lit gradient on canvas)
-//   detail (D)       thin "engraved" lines on top of the glyph (dark ink on light glyphs)
-// Main strokes use one of two weights (2.2 primary, 1.6 secondary) so the set reads as one family.
-//
-//   svgIcon(id, {size, title})              -> inline <svg> string (currentColor)
-//   drawIcon(ctx, id, x, y, size, opts)     -> canvas, centred at x,y (cached sprites, see below)
-//   hasIcon(id)                             -> boolean
-//
-// All drawings are original.
+import { GROUND, NAVY, SLATE_DEEP, SLATE_LIGHT, muted } from './palette.js';
 
-// ---------------------------------------------------------------- helpers
 const f = (n) => +n.toFixed(2);
 
-/** Full circle as a path string. */
 function circle(cx, cy, r) {
   return `M${f(cx - r)} ${f(cy)}a${f(r)} ${f(r)} 0 1 0 ${f(2 * r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(-2 * r)} 0Z`;
 }
 
-/** Ellipse rotated by deg around its centre. */
 function ellipse(cx, cy, rx, ry, deg = 0) {
   const a = (deg * Math.PI) / 180;
   const dx = Math.cos(a) * rx, dy = Math.sin(a) * rx;
@@ -33,18 +13,15 @@ function ellipse(cx, cy, rx, ry, deg = 0) {
   return `M${f(x1)} ${f(y1)}A${f(rx)} ${f(ry)} ${f(deg)} 1 0 ${f(x2)} ${f(y2)}A${f(rx)} ${f(ry)} ${f(deg)} 1 0 ${f(x1)} ${f(y1)}Z`;
 }
 
-/** Polygon from [x,y] pairs. */
 function poly(pts) {
   return 'M' + pts.map(([x, y]) => `${f(x)} ${f(y)}`).join('L') + 'Z';
 }
 
-/** Rotate a list of points around (cx,cy). */
 function rot(pts, cx, cy, deg) {
   const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
   return pts.map(([x, y]) => [cx + x * c - y * s, cy + x * s + y * c]);
 }
 
-/** Rounded rectangle. */
 function rrect(x, y, w, h, r) {
   return `M${f(x + r)} ${f(y)}H${f(x + w - r)}a${r} ${r} 0 0 1 ${r} ${r}V${f(y + h - r)}a${r} ${r} 0 0 1 ${-r} ${r}H${f(x + r)}a${r} ${r} 0 0 1 ${-r} ${-r}V${f(y + r)}a${r} ${r} 0 0 1 ${r} ${-r}Z`;
 }
@@ -54,8 +31,8 @@ function gear(cx, cy, teeth, rOut, rIn, hole) {
   const step = (Math.PI * 2) / teeth;
   for (let i = 0; i < teeth; i++) {
     const a = i * step - Math.PI / 2;
-    const t = step * 0.22; // half tooth width (angle)
-    const v = step * 0.30; // half valley shoulder
+    const t = step * 0.22;
+    const v = step * 0.30;
     pts.push([cx + Math.cos(a - v) * rIn, cy + Math.sin(a - v) * rIn]);
     pts.push([cx + Math.cos(a - t) * rOut, cy + Math.sin(a - t) * rOut]);
     pts.push([cx + Math.cos(a + t) * rOut, cy + Math.sin(a + t) * rOut]);
@@ -64,7 +41,6 @@ function gear(cx, cy, teeth, rOut, rIn, hole) {
   return poly(pts) + circle(cx, cy, hole);
 }
 
-/** Star polygon with n points, outer radius r, inner radius r·inner (first point straight up). */
 function star(cx, cy, r, inner = 0.45, n = 5) {
   const pts = [];
   for (let k = 0; k < n * 2; k++) {
@@ -76,13 +52,10 @@ function star(cx, cy, r, inner = 0.45, n = 5) {
 
 const S = (d, width = 2.2) => ({ d, stroke: 'currentColor', width });
 const F = (d) => ({ d });
-/** Secondary-tone fill / stroke (drawn behind the main glyph, lighter). */
 const T = (d) => ({ d, tone: true });
 const TS = (d, width = 2.2) => ({ d, stroke: 'currentColor', width, tone: true });
-/** Engraved detail line, drawn over the glyph. */
 const D = (d, width = 1.1) => ({ d, detail: true, width });
 
-// Shared shapes ---------------------------------------------------------
 const BOLT = (ox = 0, oy = 0, k = 1) =>
   poly([[13.2, 7.5], [8.6, 14], [11.6, 14], [10.6, 19], [15.4, 12.2], [12.4, 12.2], [13.2, 7.5]]
     .map(([x, y]) => [ox + 12 + (x - 12) * k, oy + 13 + (y - 13) * k]));
@@ -101,9 +74,7 @@ const PERSON_B = [
 
 const HOUSE = 'M12 2.6L22.4 11.6H19.4V21.4H14.4V15.4H9.6V21.4H4.6V11.6H1.6Z';
 
-// ---------------------------------------------------------------- icons
 const RAW = {
-  // ---- yields
   'y-food': {
     bg: '#4f7a22',
     paths: [
@@ -120,11 +91,11 @@ const RAW = {
     ],
   },
   'y-production': {
-    bg: '#7a4a24',
+    bg: '#3f6f86',
     paths: [F(gear(12, 12, 8, 10.4, 7.6, 3.2)), D(circle(12, 12, 5.5), 1.2)],
   },
   'y-gold': {
-    bg: '#9a7414',
+    bg: '#4a6670',
     paths: [
       F(ellipse(12, 5, 8, 2.6) + ellipse(12, 5, 4.2, 1.1)),
       F('M4 6.8A8 2.6 0 0 0 20 6.8V9.6A8 2.6 0 0 1 4 9.6Z'),
@@ -153,10 +124,9 @@ const RAW = {
     ],
   },
 
-  // ---- UI
   pop: { bg: '#2f4a6b', paths: [...PERSON_B.map((p) => T(p.d)), ...PERSON_A] },
   unemployment: {
-    bg: '#6b3a2f',
+    bg: '#2f5a7a',
     paths: [
       TS('M8.8 7.4V5.6a1.4 1.4 0 0 1 1.4-1.4h3.6a1.4 1.4 0 0 1 1.4 1.4v1.8', 2.2),
       D('M3.4 11.8h6M14.6 11.8h6', 1),
@@ -164,7 +134,7 @@ const RAW = {
     ],
   },
   pedia: {
-    bg: '#5a3d22',
+    bg: '#586B71',
     paths: [
       F('M1.8 5.2c3.2-1.6 6.6-1.6 9.4.6V21c-2.8-1.8-6.2-1.9-9.4-.6Z'),
       F('M22.2 5.2c-3.2-1.6-6.6-1.6-9.4.6V21c2.8-1.8 6.2-1.9 9.4-.6Z'),
@@ -202,6 +172,12 @@ const RAW = {
       D('M3.6 15.4l2.6-2.4 2.6 1.6 3.4-4.2 2.6 1.4 3.6-3.6', 1.1),
     ],
   },
+  borders: {
+    paths: [
+      S(poly([[12, 2.6], [20.2, 7.3], [20.2, 16.7], [12, 21.4], [3.8, 16.7], [3.8, 7.3]]), 2.2),
+      TS('M12 2.6V12L20.2 16.7M12 12L3.8 16.7', 1.6),
+    ],
+  },
   layers: {
     paths: [
       F('M12 2.6L22 7.8 12 13 2 7.8Z'),
@@ -210,7 +186,6 @@ const RAW = {
     ],
   },
 
-  // ---- lens groups
   'g-people': {
     bg: '#2f4a6b',
     paths: [
@@ -220,7 +195,7 @@ const RAW = {
     ],
   },
   'g-prosperity': {
-    bg: '#7a5a14',
+    bg: '#3a6b6b',
     paths: [
       T('M3 15h3.6v6H3Z' + 'M8.8 12h3.6v9H8.8Z' + 'M14.6 9h3.6v12h-3.6Z'),
       S('M3 10.6L9 5.6L12.6 8L19.6 2.8', 2.2),
@@ -253,20 +228,19 @@ const RAW = {
     ],
   },
 
-  // ---- lenses
   'l-income': {
     bg: '#2f6b3a',
     paths: [
-      S('M16.4 7.4c-.8-1.5-2.4-2.2-4.4-2.2-2.5 0-4.3 1.3-4.3 3.2s1.8 2.7 4.3 3.3 4.3 1.5 4.3 3.5-1.9 3.2-4.3 3.2c-2.1 0-3.7-.8-4.6-2.4', 2.4),
-      S('M12 2.4v19.2', 2.4),
+      S(circle(12, 12, 9.2), 1.8),
+      S('M6.4 9.6h4.4l-4.4 5h4.6', 1.7),
+      S('M15.2 8.6v6.2M13.8 12.8l2.9-1.6', 1.7),
     ],
   },
   'l-home': {
-    bg: '#6b4a2f',
+    bg: '#5a7a86',
     paths: [T('M15.8 3.4h2.8v6.2l-2.8-2.4Z'), F(HOUSE + 'M10.9 8.4h2.2v2.2h-2.2Z'), D('M6.2 13.2h3.4M14.4 13.2h3.4', 1)],
   },
   'l-poverty': {
-    // an empty drawstring purse with a falling arrow cut through it
     bg: '#6b2f3a',
     paths: [
       T('M8.2 4.4L6.4 1.6 9.6 2.8 12 1.4 14.4 2.8 17.6 1.6 15.8 4.4Z'),
@@ -277,7 +251,7 @@ const RAW = {
     ],
   },
   'l-age': {
-    bg: '#5a4a2a',
+    bg: '#3f6f86',
     paths: [
       F('M5.4 1.8h13.2v2.4h-1.4V7c0 2.2-2 3.8-3.6 5 1.6 1.2 3.6 2.8 3.6 5v2.8h1.4v2.4H5.4v-2.4h1.4V17c0-2.2 2-3.8 3.6-5C8.8 10.8 6.8 9.2 6.8 7V4.2H5.4Z' +
         'M9 4.2h6V7c0 1.1-1.5 2.5-3 3.6C10.5 9.5 9 8.1 9 7Z'),
@@ -323,11 +297,19 @@ const RAW = {
     ],
   },
   'l-homeownership': {
-    bg: '#7a5a14',
+    bg: '#3a6b6b',
     paths: [
       T(circle(6.6, 12, 2)),
       F(circle(6.6, 12, 5) + circle(6.6, 12, 2)),
       F('M11.2 10.7H22.6V16.6H20.2V13.3H18.8V15.4H16.4V13.3H11.2Z'),
+    ],
+  },
+  'l-sewerage': {
+    bg: '#2a5a7a',
+    paths: [
+      F('M2.4 5.2h8.4a5 5 0 0 1 5 5v2.2h2.6v3h-9.2v-3h2.6v-2.2a1 1 0 0 0-1-1H2.4Z'),
+      F('M13.8 17.2c1.5 1.9 2.2 3 2.2 4a2.2 2.2 0 0 1-4.4 0c0-1 .7-2.1 2.2-4Z'),
+      D('M5.4 5.2v4', 1),
     ],
   },
   'l-uninsured': {
@@ -346,7 +328,7 @@ const RAW = {
     ],
   },
   'l-farmland': {
-    bg: '#7a3a24',
+    bg: '#2f5a7a',
     paths: [
       F('M2.4 10.4L7 4.4h10l4.6 6V21.4H2.4Z' + 'M8.8 13.4h6.4v8H8.8Z' + 'M10.4 7.4h3.2v3h-3.2Z'),
       TS('M9.4 14l5.2 6.8M14.6 14l-5.2 6.8', 1.6),
@@ -363,9 +345,8 @@ const RAW = {
     ],
   },
 
-  // ---- resources (power)
   'r-nuclear': {
-    bg: '#6b5f14',
+    bg: '#586B71',
     paths: [
       F('M4.4 22.2C6.9 17.2 7.6 13.6 6.8 10.6H17.2C16.4 13.6 17.1 17.2 19.6 22.2Z'),
       T(circle(9.2, 5.6, 2.2)), T(circle(13, 4.2, 2.7)), T(circle(16.6, 5.8, 1.9)),
@@ -387,7 +368,7 @@ const RAW = {
     ],
   },
   'r-solar': {
-    bg: '#8a6a10',
+    bg: '#3a6b6b',
     paths: [
       T(circle(6, 5.4, 2.6)),
       TS('M6 .9v.9M10.5 5.4h-.9M1.5 5.4h.9M9.2 2.2l-.6.6M2.8 2.2l.6.6', 1.6),
@@ -404,7 +385,7 @@ const RAW = {
       T(circle(17.4, 4.6, 1.9)), T(circle(20.6, 3, 1.5)), T(circle(14.4, 2.6, 1.4)),
     ],
   },
-  'r-gas_plant': { bg: '#8a4a10', paths: [F(FLAME + BOLT(0, 2.2, 0.8))] },
+  'r-gas_plant': { bg: '#5a7a86', paths: [F(FLAME + BOLT(0, 2.2, 0.8))] },
   'r-geothermal': {
     bg: '#7a2a2a',
     paths: [
@@ -423,7 +404,6 @@ const RAW = {
     ],
   },
 
-  // ---- resources (extraction)
   'r-coal_mine': {
     bg: '#3a332c',
     paths: [
@@ -432,8 +412,24 @@ const RAW = {
       F(poly(rot([[-9, 0.6], [-4.4, -2.4], [0, -3.4], [4.4, -2.4], [9, 0.6], [4.2, -0.6], [0, -1.2], [-4.2, -0.6]], 11, 7.4, -40))),
     ],
   },
+  'r-lignite': {
+    bg: '#3f6f86',
+    paths: [
+      F(poly([[3, 15], [5, 8], [10, 4.5], [16, 5.5], [21, 10], [20, 17], [14, 20.5], [7, 19.5]])),
+      D('M5.6 12.2h8.4M7.4 15.6h11M10 8.8h6.4', 1),
+    ],
+  },
+  'r-salt': {
+    bg: '#5d6a76',
+    paths: [
+      F(poly([[3.6, 11.4], [13.4, 11.4], [13.4, 21], [3.6, 21]])),
+      T(poly([[3.6, 11.4], [8, 6.4], [17.8, 6.4], [13.4, 11.4]])),
+      T(poly([[13.4, 11.4], [17.8, 6.4], [17.8, 15.8], [13.4, 21]])),
+      T(poly([[18.6, 2.2], [19.3, 4], [21.1, 4.6], [19.3, 5.2], [18.6, 7], [17.9, 5.2], [16.1, 4.6], [17.9, 4]])),
+    ],
+  },
   'r-gold': {
-    bg: '#8a6a10',
+    bg: '#3a6b6b',
     paths: [
       F(poly([[3.8, 14.4], [10.2, 14.4], [11.4, 21], [2.6, 21]])),
       F(poly([[13.8, 14.4], [20.2, 14.4], [21.4, 21], [12.6, 21]])),
@@ -450,7 +446,7 @@ const RAW = {
     ],
   },
   'r-copper': {
-    bg: '#7a4420',
+    bg: '#2f5a7a',
     paths: [
       F(ellipse(5.6, 12, 3.2, 8.4) + ellipse(5.6, 12, 1.2, 3.4)),
       F('M5.6 3.6H18.4A3.2 8.4 0 0 1 18.4 20.4H5.6A3.2 8.4 0 0 0 5.6 3.6Z' +
@@ -458,7 +454,7 @@ const RAW = {
     ],
   },
   'r-iron': {
-    bg: '#5a3020',
+    bg: '#586B71',
     paths: [F('M3 3.4H21V7H14V17H21V20.6H3V17H10V7H3Z'), D('M4 5.2h16M4 18.8h16', 0.9)],
   },
   'r-platinum': {
@@ -469,7 +465,6 @@ const RAW = {
     ],
   },
   'r-molybdenum': {
-    // a cubic crystal seen corner-on, its top facet in the second tone
     bg: '#3f4a56',
     paths: [
       T(poly([[12, 4.4], [17.4, 7.4], [12, 10.4], [6.6, 7.4]])),
@@ -479,7 +474,6 @@ const RAW = {
     ],
   },
   'r-lead_zinc': {
-    // a plumb bob (lead, plumbum) on its line
     bg: '#3f4a56',
     paths: [
       S('M12 1.4V5.6', 1.6),
@@ -521,9 +515,8 @@ const RAW = {
   },
   'r-gas': { bg: '#2f5a7a', paths: [F(FLAME + 'M12.2 12.4c.6 2.2 3 2.8 3 5.2a3.2 3.2 0 0 1-6.4 0c0-1.8 2-3 3.4-5.2Z')] },
 
-  // ---- industries (nation.industries keys; agriculture, mining, real_estate, education and arts are aliases below)
   'i-construction': {
-    bg: '#8a5426',
+    bg: '#3a6b6b',
     paths: [
       F('M3.6 15.6a8.4 8.4 0 0 1 16.8 0Z' + 'M10.9 8.4h2.2v5.6h-2.2Z'),
       T(rrect(1.4, 16.6, 21.2, 3.4, 1.2)),
@@ -531,7 +524,7 @@ const RAW = {
     ],
   },
   'i-manufacturing': {
-    bg: '#7a4a24',
+    bg: '#3f6f86',
     paths: [
       F('M1.8 21.8V10.2L7.2 13.4V10.2L12.6 13.4V10.2L16.6 12.8V2.6H21.6V21.8Z' +
         'M4.2 15.8h2.6v2.6H4.2Z' + 'M9.2 15.8h2.6v2.6H9.2Z' + 'M14.2 15.8h2.6v2.6h-2.6Z'),
@@ -540,7 +533,7 @@ const RAW = {
     ],
   },
   'i-wholesale': {
-    bg: '#6b5428',
+    bg: '#3f6f86',
     paths: [
       F(poly([[12, 1.8], [21.4, 6.4], [12, 11], [2.6, 6.4]]) + poly([[8.4, 3.6], [10.2, 2.7], [19.4, 7.3], [17.6, 8.2]])),
       T(poly([[2, 8], [11.1, 12.5], [11.1, 22.4], [2, 17.9]])),
@@ -576,7 +569,7 @@ const RAW = {
     ],
   },
   'i-finance': {
-    bg: '#7a6420',
+    bg: '#4a6670',
     paths: [
       F(poly([[12, 1.6], [22.6, 7], [22.6, 9.2], [1.4, 9.2], [1.4, 7]]) + circle(12, 6.4, 1.3)),
       T('M3.2 10.4h3v7.8h-3Z' + 'M8.2 10.4h3v7.8h-3Z' + 'M12.8 10.4h3v7.8h-3Z' + 'M17.8 10.4h3v7.8h-3Z'),
@@ -616,7 +609,7 @@ const RAW = {
     paths: [F('M9 2.2h6v6.8h6.8v6H15v6.8H9V15H2.2V9H9Z'), D('M10.6 3.8h2.8v6.8h6.8v2.8h-6.8v6.8h-2.8v-6.8H3.8v-2.8h6.8Z', 1)],
   },
   'i-accommodation': {
-    bg: '#7a4a2a',
+    bg: '#2f5a7a',
     paths: [
       F('M3.6 2h1.6v5.6h1.3V2h1.6v5.6h1.3V2H11v6.6a3.2 3.2 0 0 1-2.5 3.1v9.3a1.3 1.3 0 0 1-2.6 0v-9.3A3.2 3.2 0 0 1 3.4 8.6V2Z'),
       T('M17.6 2c2.8 1.4 3.6 5.4 3.6 10h-2.1v9a1.3 1.3 0 0 1-2.6 0V3.2A1.2 1.2 0 0 1 17.6 2Z'),
@@ -626,17 +619,15 @@ const RAW = {
     bg: '#4a4a52',
     paths: [
       F((() => {
-        // open-ended wrench head: a ring with a jaw cut toward the upper left
         const cx = 7.6, cy = 7.6, r = 5.6, a0 = (225 * Math.PI) / 180, d = (27 * Math.PI) / 180;
         const at = (a, rr) => [cx + Math.cos(a) * rr, cy + Math.sin(a) * rr];
         const [x1, y1] = at(a0 + d, r), [x2, y2] = at(a0 - d, r);
-        const jw = 1.75, depth = 0.6; // half jaw width, how far past centre the jaw goes
+        const jw = 1.75, depth = 0.6;
         const ux = Math.cos(a0), uy = Math.sin(a0), px = -uy, py = ux;
         const j1 = [cx - ux * depth + px * jw, cy - uy * depth + py * jw];
         const j2 = [cx - ux * depth - px * jw, cy - uy * depth - py * jw];
         const e1 = [cx + ux * r + px * jw, cy + uy * r + py * jw];
         const e2 = [cx + ux * r - px * jw, cy + uy * r - py * jw];
-        // choose the jaw edge nearest each arc end
         const near = (p, a, b) => (Math.hypot(p[0] - a[0], p[1] - a[1]) < Math.hypot(p[0] - b[0], p[1] - b[1]) ? a : b);
         const s1 = near([x1, y1], e1, e2), s2 = s1 === e1 ? e2 : e1;
         const k1 = s1 === e1 ? j1 : j2, k2 = s1 === e1 ? j2 : j1;
@@ -657,7 +648,6 @@ const RAW = {
     ],
   },
 
-  // ---- districts (districts.json catalog `icon` ids)
   'd-campus': {
     bg: '#2c5a9a',
     paths: [
@@ -668,7 +658,7 @@ const RAW = {
     ],
   },
   'd-commercial-hub': {
-    bg: '#8a6a14',
+    bg: '#586B71',
     paths: [
       F('M9.2 2.4h5.6l-1.8 3.4c4.6 1.2 7.8 5.4 7.8 10 0 4.2-3.6 6.2-8.8 6.2S3.2 20 3.2 15.8c0-4.6 3.2-8.8 7.8-10Z'),
       D('M9.4 6.2h5.2', 1.2),
@@ -676,7 +666,7 @@ const RAW = {
     ],
   },
   'd-industrial-zone': {
-    bg: '#8a4424',
+    bg: '#3a6b6b',
     paths: [
       T(circle(18.2, 3.4, 1.7)), T(circle(15.2, 2.2, 1.2)),
       F('M1.6 22V11.4l5.2 3.4v-3.4l5.2 3.4v-3.4l5.2 3.4V6h4.2v16Z' +
@@ -728,7 +718,7 @@ const RAW = {
     ],
   },
   'd-encampment': {
-    bg: '#6a3a2a',
+    bg: '#5a7a86',
     paths: [
       T('M13.4 21.8l5.2-9 4.2 9Z'),
       F('M1.4 21.8L10.4 6.6l9 15.2Z' + 'M10.4 13.4l-3.2 8.4h6.4Z'),
@@ -746,7 +736,6 @@ const RAW = {
     ],
   },
 
-  // ---- military (forts by component, restricted ground)
   'm-army': {
     bg: '#4e5a2e',
     paths: [F(star(12, 12.6, 10.6, 0.62) + circle(12, 12.6, 3.4)), T(circle(12, 12.6, 2.2))],
@@ -787,7 +776,6 @@ const RAW = {
     ],
   },
 
-  // ---- wonders
   'w-park': {
     bg: '#2f5a2a',
     paths: [
@@ -805,7 +793,7 @@ const RAW = {
     ],
   },
   'w-landmark': {
-    bg: '#6a4a1c',
+    bg: '#3f6f86',
     paths: [
       T(rrect(3.4, 20.4, 17.2, 2.2, 0.5)),
       F('M10.2 18.8L11 4.2 12 2.2l1 2 .8 14.6Z'),
@@ -814,9 +802,8 @@ const RAW = {
     ],
   },
 
-  // ---- tile improvements and trade
   't-road': {
-    bg: '#6a5434',
+    bg: '#4a6670',
     paths: [F('M9.2 2.4h5.6l6.6 19.4H2.6Z'), D('M12 4.2v2.4M12 8.8v3.2M12 14.6v5', 1.5)],
   },
   't-rail': {
@@ -826,19 +813,7 @@ const RAW = {
       S('M9.6 2.4L5 21.8M14.4 2.4L19 21.8', 1.8),
     ],
   },
-  't-trade': {
-    bg: '#7a5a24',
-    paths: [
-      T('M2 13.2h18.4v3H2Z'),
-      F('M3.4 13.2V9.8c0-4.2 3-6.4 7.8-6.4s7.6 2.2 7.6 6.4v3.4Z'),
-      D('M8.2 4.8v8.2M14 4.4v8.6', 1.1),
-      S('M20.4 14.6l2.6-1.6', 1.6),
-      F(circle(6.4, 18.8, 2.8) + circle(6.4, 18.8, 1)),
-      F(circle(16.2, 18.8, 2.8) + circle(16.2, 18.8, 1)),
-    ],
-  },
 
-  // ---- county lenses
   'l-faith': {
     bg: '#5a3a7a',
     paths: [
@@ -880,11 +855,9 @@ const RAW = {
       F(circle(12, 15.4, 6.8) + star(12, 15.6, 4, 0.42)),
     ],
   },
-  // lens groups (ui/lenses.js and ui/pedia.js look up `g-<group id>`)
   'g-faith': {
     bg: '#5a3a7a',
     paths: [
-      // a generic meeting house: steps, a peaked roof, a round window; no single tradition's symbol
       T(rrect(2.4, 19.6, 19.2, 2.6, 0.6)),
       F('M3.6 19.6V10.4L12 3l8.4 7.4v9.2h-5.6v-4.8a2.8 2.8 0 0 0-5.6 0v4.8Z' + circle(12, 9.6, 1.7)),
       D('M12 3V1.2', 1.4),
@@ -893,7 +866,6 @@ const RAW = {
   'g-hazards': {
     bg: '#5a4a6a',
     paths: [
-      // a storm swirl
       T(circle(12, 12, 9.6)),
       F(circle(12, 12, 3.6) + circle(12, 12, 1.6)),
       S('M12 8.4C12.4 4.4 15.6 2 20.4 2.6', 2.4),
@@ -904,13 +876,13 @@ const RAW = {
   },
 };
 
-// Aliases: id variants used by data files or other modules.
 export const ALIASES = {
   'l-people': 'pop',
   'l-density': 'pop',
   'l-degree': 'l-degrees',
   'l-bachelors': 'l-degrees',
   'l-homeowner': 'l-homeownership',
+  'l-unemployment': 'unemployment',
   'l-foreign_born': 'l-foreign-born',
   'r-coal': 'r-coal_mine',
   'r-coal-mine': 'r-coal_mine',
@@ -923,7 +895,6 @@ export const ALIASES = {
   people: 'pop',
   book: 'pedia',
   map: 'terrain',
-  // industries reusing an existing glyph (same choices as banners.js INDUSTRY_ICON)
   'i-agriculture': 'y-food',
   'i-mining': 'r-coal_mine',
   'i-real_estate': 'l-home',
@@ -931,7 +902,6 @@ export const ALIASES = {
   'i-arts': 'y-culture',
   'i-real-estate': 'l-home',
   'i-public-admin': 'i-public_admin',
-  // map-art ids that reuse a glyph
   't-port': 'd-harbor',
   't-airport': 'd-aerodrome',
   'm-air_force': 'm-air-force',
@@ -945,6 +915,19 @@ export const ALIASES = {
   'd-government_plaza': 'd-government-plaza',
 };
 
+export const RESOURCE_CLASSES = new Set(['bonus', 'luxury', 'strategic']);
+
+const RESOURCE_CLASS_BY_TYPE = {
+  coal: 'strategic', lignite: 'strategic', oil: 'strategic', gas: 'strategic',
+  copper: 'luxury', salt: 'luxury',
+  coal_plant: 'bonus', gas_plant: 'bonus', hydro: 'bonus', pumped_storage: 'bonus', wind: 'bonus', solar: 'bonus',
+};
+
+export function resourceClass(type) {
+  if (RESOURCE_CLASSES.has(type?.class)) return type.class;
+  return RESOURCE_CLASS_BY_TYPE[type?.id] || 'bonus';
+}
+
 export const ICONS = { ...RAW };
 for (const [a, t] of Object.entries(ALIASES)) ICONS[a] = RAW[t];
 
@@ -954,10 +937,8 @@ export function hasIcon(id) {
   return resolve(id) !== null;
 }
 
-// ---------------------------------------------------------------- SVG
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-/** Paths of an icon in paint order: tone, main, detail (each group keeps its authored order). */
 const layer = (p) => (p.tone ? 0 : p.detail ? 2 : 1);
 const ordered = (paths) => [...paths].sort((a, b) => layer(a) - layer(b));
 const TONE_ALPHA = 0.55;
@@ -969,7 +950,6 @@ export function svgIcon(id, { size = 18, title = '' } = {}) {
   const head = `<svg class="icon icon-${esc(id)}" ${a11y} width="${size}" height="${size}" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" style="vertical-align:middle;flex:none">`;
   const t = title ? `<title>${esc(title)}</title>` : '';
   if (!icon) return `${head}${t}</svg>`;
-  // Detail lines are hairlines at DOM sizes; below 16px they only add mud, so leave them out.
   const body = ordered(icon.paths).filter((p) => !(p.detail && size < 16)).map((p) => {
     const op = p.tone ? ` opacity="${TONE_ALPHA}"` : '';
     if (p.detail) {
@@ -983,10 +963,8 @@ export function svgIcon(id, { size = 18, title = '' } = {}) {
   return `${head}${t}${body}</svg>`;
 }
 
-// ---------------------------------------------------------------- colour helpers
 const TAU = Math.PI * 2;
 
-/** '#rgb' | '#rrggbb' | 'rgb(a)(r,g,b[,a])' -> [r,g,b] or null. */
 function parseColor(c) {
   if (Array.isArray(c)) return c;
   if (typeof c !== 'string') return null;
@@ -1008,16 +986,21 @@ function luminance(c) {
   return 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
 }
 
-/** k > 0 lightens toward white, k < 0 darkens toward black. */
 const shade = (c, k) => (k >= 0 ? c.map((v) => v + (255 - v) * k) : c.map((v) => v * (1 + k)));
 const rgba = (c, a = 1) => (a >= 1 ? `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})` : `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`);
 
-const GLYPH_LIGHT = '#f8f0d8';
-const GLYPH_DARK = '#1c1710';
-const DEFAULT_BG = '#24384f';
-const DEFAULT_RING = '#c9a45c';
+const GLYPH_LIGHT = GROUND;
+const GLYPH_DARK = NAVY;
+const DEFAULT_BG = SLATE_DEEP;
+const DEFAULT_RING = SLATE_LIGHT;
 
-// ---------------------------------------------------------------- canvas painting
+const mutedCache = new Map();
+const soft = (c) => {
+  let m = mutedCache.get(c);
+  if (!m) mutedCache.set(c, (m = /^#[0-9a-f]{6}$/i.test(c) ? muted(c) : c));
+  return m;
+};
+
 const compiledCache = new Map();
 function compiled(key) {
   let c = compiledCache.get(key);
@@ -1028,10 +1011,6 @@ function compiled(key) {
   return c;
 }
 
-/**
- * Paint the bare glyph of `key` in a gs x gs box centred at (x, y).
- * g: {color, ink, shadowColor, shadowOff (px), halo (px blur, 0 = none)}
- */
 function paintGlyph(c, key, x, y, gs, g) {
   const k = gs / 24;
   const paths = compiled(key);
@@ -1059,7 +1038,6 @@ function paintGlyph(c, key, x, y, gs, g) {
     c.globalAlpha = 1;
   };
 
-  // Top-lit gradient on the glyph: a touch brighter at the top, a touch deeper at the foot.
   let mainFill = g.color, toneFill = g.color;
   if (rgb && gs >= 11 && !g.flat) {
     const lg = c.createLinearGradient(0, 1, 0, 23);
@@ -1069,7 +1047,6 @@ function paintGlyph(c, key, x, y, gs, g) {
     mainFill = toneFill = lg;
   }
 
-  // Drop shadow: the main silhouette in an opaque dark tone, offset down-right (opaque so overlaps don't stack).
   if (g.shadowColor && g.shadowOff > 0) {
     c.save();
     c.translate(g.shadowOff / k, g.shadowOff * 1.3 / k);
@@ -1077,163 +1054,87 @@ function paintGlyph(c, key, x, y, gs, g) {
     c.restore();
   }
   if (g.halo > 0) {
-    c.shadowColor = 'rgba(0,0,0,0.85)';
+    c.shadowColor = 'rgba(32,48,60,0.7)';
     c.shadowBlur = g.halo;
   }
   pass(null);
   c.shadowColor = 'transparent';
   c.shadowBlur = 0;
 
-  // Engraved details (skipped when the glyph is too small to resolve them).
   if (gs >= 10 && g.ink) {
     c.strokeStyle = g.ink;
     for (const p of paths) {
       if (!p.detail) continue;
-      c.lineWidth = Math.max(p.width, 0.9 * 24 / Math.max(gs, 1)); // never thinner than ~0.9 device px
+      c.lineWidth = Math.max(p.width, 0.9 * 24 / Math.max(gs, 1));
       c.stroke(p.p2d);
     }
   }
   c.restore();
 }
 
-/** Bevelled metal medallion with the glyph. Draws directly into c, centred at (x, y). */
 function paintMedallion(c, key, x, y, size, o) {
   const r = size / 2;
   const bgRGB = parseColor(o.bg || RAW[key].bg || DEFAULT_BG) || parseColor(DEFAULT_BG);
-  // Bright type colours are deepened so a cream glyph always reads; the highlight keeps the original hue.
   const face = luminance(bgRGB) > 0.3 ? shade(bgRGB, -0.32) : bgRGB;
   const ring = parseColor(o.ring || DEFAULT_RING) || parseColor(DEFAULT_RING);
   if (size < 15) {
     paintSmallMedallion(c, key, x, y, size, bgRGB, face, ring, o);
     return;
   }
-  const rimW = size * 0.105;
+  const rimW = size * 0.09;
 
-  // soft cast shadow
   c.save();
-  c.shadowColor = 'rgba(0,0,0,0.55)';
-  c.shadowBlur = Math.max(1.5, size * 0.12);
+  c.shadowColor = 'rgba(0,0,0,0.22)';
+  c.shadowBlur = Math.max(1.5, size * 0.14);
   c.shadowOffsetY = Math.max(0.6, size * 0.05);
   c.beginPath();
-  c.arc(x, y, r - 0.4, 0, TAU);
-  c.fillStyle = rgba(shade(ring, -0.8));
+  c.arc(x, y, r - Math.max(0.55, size * 0.035), 0, TAU);
+  c.fillStyle = rgba(ring);
   c.fill();
   c.restore();
 
-  // metal rim, lit from the upper left
-  const rg = c.createLinearGradient(x - r, y - r, x + r * 0.8, y + r);
-  rg.addColorStop(0, rgba(shade(ring, 0.6)));
-  rg.addColorStop(0.4, rgba(ring));
-  rg.addColorStop(1, rgba(shade(ring, -0.55)));
   c.beginPath();
-  c.arc(x, y, r - Math.max(0.55, size * 0.035), 0, TAU);
-  c.fillStyle = rg;
-  c.fill();
-
-  // inner bevel: the face sits in a recess, so its edge is dark at the top-left and lit at the bottom-right
-  const ri = r - rimW;
-  const bg2 = c.createLinearGradient(x - ri, y - ri, x + ri, y + ri);
-  bg2.addColorStop(0, rgba(shade(ring, -0.7)));
-  bg2.addColorStop(1, rgba(shade(ring, 0.35)));
-  c.beginPath();
-  c.arc(x, y, ri, 0, TAU);
-  c.fillStyle = bg2;
-  c.fill();
-
-  // face: radial gradient in the type colour, light falling from the upper left
-  const rf = ri - Math.max(0.55, size * 0.03);
-  const fg = c.createRadialGradient(x - rf * 0.35, y - rf * 0.45, rf * 0.05, x, y, rf * 1.08);
-  fg.addColorStop(0, rgba(shade(bgRGB, 0.18)));
-  fg.addColorStop(0.5, rgba(face));
-  fg.addColorStop(1, rgba(shade(face, -0.45)));
-  c.beginPath();
-  c.arc(x, y, rf, 0, TAU);
-  c.fillStyle = fg;
+  c.arc(x, y, r - rimW, 0, TAU);
+  c.fillStyle = rgba(face);
   c.fill();
 
   const color = o.color || (luminance(face) > 0.36 ? GLYPH_DARK : GLYPH_LIGHT);
-  const lightGlyph = luminance(color) > 0.3;
-  const gs = size * (size < 20 ? 0.64 : 0.6); // a slightly bigger glyph where the rim takes a bigger share
-  paintGlyph(c, key, x, y, gs, {
-    color,
-    ink: lightGlyph ? rgba(shade(face, -0.35), 0.8) : 'rgba(255,255,255,0.45)',
-    shadowColor: size >= 12 ? rgba(shade(face, -0.7)) : null,
-    shadowOff: Math.max(0.45, size * 0.03),
-    halo: 0,
-  });
+  const gs = size * (size < 20 ? 0.64 : 0.6);
+  const ink = luminance(color) > 0.3 ? rgba(shade(face, -0.35), 0.8) : 'rgba(255,255,255,0.45)';
+  paintGlyph(c, key, x, y, gs, { color, flat: true, ink, shadowColor: null, shadowOff: 0, halo: 0 });
 
-  // glass sheen across the upper face
-  c.save();
-  c.beginPath();
-  c.arc(x, y, rf, 0, TAU);
-  c.clip();
-  const sg = c.createLinearGradient(0, y - rf, 0, y);
-  sg.addColorStop(0, 'rgba(255,255,255,0.22)');
-  sg.addColorStop(1, 'rgba(255,255,255,0)');
-  c.beginPath();
-  c.ellipse(x - rf * 0.12, y - rf * 0.52, rf * 0.92, rf * 0.58, 0, 0, TAU);
-  c.fillStyle = sg;
-  c.fill();
-  c.restore();
-  // specular glint on the rim
-  c.beginPath();
-  c.arc(x, y, r - rimW * 0.55, Math.PI * 1.1, Math.PI * 1.42);
-  c.strokeStyle = 'rgba(255,252,235,0.8)';
-  c.lineWidth = Math.max(0.7, size * 0.032);
-  c.lineCap = 'round';
-  c.stroke();
-
-  // value pips: up to 5 studs along the bottom of the rim, the first `pips` of them lit
   const pips = Math.max(0, Math.min(5, Math.round(o.pips || 0)));
   if (pips > 0 && size >= 16) {
     const pr = Math.max(0.9, size * 0.045), rr = r - rimW * 0.5;
     for (let i = 0; i < 5; i++) {
       const a = Math.PI / 2 + (i - 2) * 0.36;
-      const px = x - Math.cos(a) * rr, py = y + Math.sin(a) * rr; // left to right
+      const px = x - Math.cos(a) * rr, py = y + Math.sin(a) * rr;
       c.beginPath();
       c.arc(px, py, pr, 0, TAU);
-      c.fillStyle = i < pips ? '#fff1b0' : rgba(shade(ring, -0.6));
+      c.fillStyle = i < pips ? GLYPH_LIGHT : rgba(shade(ring, -0.45));
       c.fill();
-      c.lineWidth = Math.max(0.5, pr * 0.45);
-      c.strokeStyle = 'rgba(30,20,6,0.85)';
-      c.stroke();
     }
   }
 }
 
-/**
- * Medallions under 15px: the full bevel, sheen and engraving turn to mush at that size, so this is a filled disk
- * with a thin metal rim and a large, flat, single-colour glyph (tone parts kept, details dropped), clipped to the face.
- */
 function paintSmallMedallion(c, key, x, y, size, bgRGB, face, ring, o) {
   const r = size / 2;
   const rimW = Math.max(1, size * 0.075);
   c.save();
-  c.shadowColor = 'rgba(0,0,0,0.6)';
+  c.shadowColor = 'rgba(0,0,0,0.22)';
   c.shadowBlur = 1.2;
   c.shadowOffsetY = 0.6;
   c.beginPath();
   c.arc(x, y, r - 0.3, 0, TAU);
-  const rg = c.createLinearGradient(x - r, y - r, x + r * 0.7, y + r);
-  rg.addColorStop(0, rgba(shade(ring, 0.5)));
-  rg.addColorStop(0.5, rgba(ring));
-  rg.addColorStop(1, rgba(shade(ring, -0.55)));
-  c.fillStyle = rg;
+  c.fillStyle = rgba(ring);
   c.fill();
   c.restore();
 
   const rf = r - 0.3 - rimW;
-  const fg = c.createLinearGradient(0, y - rf, 0, y + rf);
-  fg.addColorStop(0, rgba(shade(bgRGB, 0.1)));
-  fg.addColorStop(0.5, rgba(face));
-  fg.addColorStop(1, rgba(shade(face, -0.35)));
   c.beginPath();
   c.arc(x, y, rf, 0, TAU);
-  c.fillStyle = fg;
+  c.fillStyle = rgba(face);
   c.fill();
-  c.lineWidth = 0.6;
-  c.strokeStyle = 'rgba(0,0,0,0.55)';
-  c.stroke();
 
   const color = o.color || (luminance(face) > 0.36 ? GLYPH_DARK : GLYPH_LIGHT);
   c.save();
@@ -1244,14 +1145,49 @@ function paintSmallMedallion(c, key, x, y, size, bgRGB, face, ring, o) {
     color,
     flat: true,
     ink: null,
-    shadowColor: luminance(color) > 0.3 ? rgba(shade(face, -0.75)) : null,
-    shadowOff: 0.5,
+    shadowColor: null,
+    shadowOff: 0,
     halo: 0,
   });
   c.restore();
 }
 
+function octagonPath(c, x, y, r) {
+  c.beginPath();
+  for (let k = 0; k < 8; k++) {
+    const a = Math.PI / 8 + (k * Math.PI) / 4 + Math.PI / 2;
+    const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+    k ? c.lineTo(px, py) : c.moveTo(px, py);
+  }
+  c.closePath();
+}
+
+function paintOctagon(c, key, x, y, size, o) {
+  const r = (size / 2 / Math.cos(Math.PI / 8)) * 0.96;
+  const face = parseColor(o.bg || RAW[key].bg || DEFAULT_BG) || parseColor(DEFAULT_BG);
+  const ring = parseColor(o.ring || DEFAULT_RING) || parseColor(DEFAULT_RING);
+  const rim = Math.max(1, size * 0.09);
+  c.save();
+  c.shadowColor = 'rgba(0,0,0,0.22)';
+  c.shadowBlur = Math.max(1.2, size * 0.12);
+  c.shadowOffsetY = Math.max(0.5, size * 0.04);
+  octagonPath(c, x, y, r - 0.4);
+  c.fillStyle = rgba(ring);
+  c.fill();
+  c.restore();
+  octagonPath(c, x, y, r - rim / Math.cos(Math.PI / 8));
+  c.fillStyle = rgba(face);
+  c.fill();
+  paintGlyph(c, key, x, y, size * (size < 15 ? 0.66 : 0.6), {
+    color: o.color || GLYPH_LIGHT, flat: true, ink: null, shadowColor: null, shadowOff: 0, halo: 0,
+  });
+}
+
 function paintIcon(c, key, x, y, size, o) {
+  if (o.shape === 'octagon') {
+    paintOctagon(c, key, x, y, size, o);
+    return;
+  }
   if (o.medallion) {
     paintMedallion(c, key, x, y, size, o);
     return;
@@ -1266,11 +1202,8 @@ function paintIcon(c, key, x, y, size, o) {
   });
 }
 
-// ---------------------------------------------------------------- sprite cache
-// Every (icon, size, device scale, colours, options) combination is painted once into an offscreen canvas and
-// then blitted with drawImage, so a map full of medallions costs one image draw each.
 const SPRITE_MAX = 1200;
-const sprites = new Map(); // key -> {canvas, logical}
+const sprites = new Map();
 
 function newCanvas(w, h) {
   if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h);
@@ -1284,10 +1217,10 @@ function newCanvas(w, h) {
 }
 
 function sprite(key, size, scale, o) {
-  const id = `${key}|${size}|${scale}|${o.medallion ? 1 : 0}|${o.shadow ? 1 : 0}|${o.bg || ''}|${o.ring || ''}|${o.color || ''}|${o.pips || 0}`;
+  const id = `${key}|${size}|${scale}|${o.medallion ? 1 : 0}|${o.shadow ? 1 : 0}|${o.bg || ''}|${o.ring || ''}|${o.color || ''}|${o.pips || 0}|${o.shape || ''}`;
   let sp = sprites.get(id);
   if (sp) {
-    sprites.delete(id); // LRU: move to the end
+    sprites.delete(id);
     sprites.set(id, sp);
     return sp;
   }
@@ -1305,29 +1238,21 @@ function sprite(key, size, scale, o) {
   return sp;
 }
 
-/** Drop every cached sprite (e.g. after changing the art at runtime). */
 export function clearIconCache() {
   sprites.clear();
 }
 
-/**
- * Draw an icon centred at (x, y), `size` px across (in the context's current units).
- * opts: medallion (default true), bg (face colour), ring (rim metal colour), color (glyph colour; auto-contrasts
- *       with the face when omitted), shadow (soft halo when medallion is false, default true),
- *       pips (0..5: lit value studs along the bottom of the rim; medallions of 16px and up).
- * Medallions under 15px switch to a simpler filled disk with a thin rim and a large flat glyph, so they stay legible.
- * Returns false when the id is unknown.
- */
 export function drawIcon(ctx, id, x, y, size, opts = {}) {
   const key = resolve(id);
   if (!key || !(size > 0)) return !!key;
   const o = {
     medallion: opts.medallion ?? true,
     shadow: opts.shadow ?? true,
-    bg: opts.bg || RAW[key].bg || DEFAULT_BG,
-    ring: opts.ring || DEFAULT_RING,
+    bg: soft(opts.bg || RAW[key].bg || DEFAULT_BG),
+    ring: soft(opts.ring || DEFAULT_RING),
     color: opts.color || '',
     pips: opts.pips || 0,
+    shape: opts.shape || '',
   };
   const t = typeof ctx.getTransform === 'function' ? ctx.getTransform() : null;
   const scale = t ? Math.hypot(t.a, t.b) || 1 : 1;
@@ -1335,12 +1260,11 @@ export function drawIcon(ctx, id, x, y, size, opts = {}) {
   const scaleB = Math.max(0.25, Math.round(scale * 4) / 4);
   const sp = sizeB * scaleB <= 256 ? sprite(key, sizeB, scaleB, o) : null;
   if (!sp) {
-    paintIcon(ctx, key, x, y, size, o); // huge or no offscreen canvas: paint directly
+    paintIcon(ctx, key, x, y, size, o);
     return true;
   }
   let dx = x - sp.logical / 2, dy = y - sp.logical / 2;
   if (t && t.b === 0 && t.c === 0 && t.a > 0 && t.d > 0) {
-    // snap to the device pixel grid so the sprite stays crisp
     dx = (Math.round(t.a * dx + t.e) - t.e) / t.a;
     dy = (Math.round(t.d * dy + t.f) - t.f) / t.d;
   }
@@ -1348,5 +1272,4 @@ export function drawIcon(ctx, id, x, y, size, opts = {}) {
   return true;
 }
 
-/** Ids of all drawable icons (canonical + aliases). */
 export const ICON_IDS = Object.keys(ICONS);

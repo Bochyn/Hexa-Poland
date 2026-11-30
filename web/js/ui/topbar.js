@@ -1,30 +1,44 @@
 import { esc } from "../format.js";
+import { t } from "../i18n.js";
 import { icon, glyph } from "./icon.js";
 import { statDefs, fmtStat } from "./yieldReport.js";
 
-// The national stats are buttons: each opens its report (ui/yieldReport.js, wired in main.js).
+export const barStats = (nation) => statDefs(nation).filter((d) => Number.isFinite(d.value));
+
 export function renderTopbar(nation) {
-  const items = statDefs(nation).map((d) => {
+  const items = barStats(nation).map((d) => {
     const ic = d.yield ? glyph(d.yield, 17) : icon(d.iconId, d.emoji, { size: 17 });
     const value = fmtStat(d, d.value);
-    const tip = `${d.name}: ${d.description} Click for the report.`;
+    const tip = `${d.name}: ${d.description} ${t("topbar.clickReport")}`;
     return `<button type="button" class="yield" data-report="${esc(d.key)}" aria-expanded="false" aria-haspopup="dialog" aria-controls="yield-report"
-      title="${esc(tip)}" aria-label="${esc(d.name)}: ${esc(value)}. Open the report">
-      <span class="ico" style="color:${esc(d.color)}">${ic}</span><span style="color:${esc(d.color)}">${esc(value)}</span><span class="caret" aria-hidden="true"></span></button>`;
+      title="${esc(tip)}" aria-label="${esc(d.name)}: ${esc(value.replace(/\.$/, ""))}. ${esc(t("topbar.openReport"))}">
+      <span class="ico">${ic}</span><span class="val">${esc(value)}</span><span class="caret" aria-hidden="true"></span></button>`;
   });
   const el = document.getElementById("yields");
   el.innerHTML = items.join("");
-  // When the bar is too narrow for every yield, the row scrolls on its own (search and buttons always fit);
-  // a fade on the right edge shows there is more.
   const check = () => el.classList.toggle("clipped", el.scrollWidth > el.clientWidth + 1);
   if (typeof ResizeObserver === "function") new ResizeObserver(check).observe(el);
   check();
   watchBarOverflow(document.getElementById("topbar"));
-  document.getElementById("turn").innerHTML = `Turn <b>${esc(nation.year ?? "")}</b> · ${esc(nation.vintage || "")}`;
+  watchBarOverflow(document.getElementById("lens-quick"));
+  watchWrapped(el);
+  watchWrapped(document.getElementById("lens-quick"));
+  document.getElementById("turn").innerHTML = `<span class="turn-main">${t("topbar.turn", { year: `<b>${esc(nation.year ?? "")}</b>` })}</span>${nation.vintage ? `<span class="turn-sub" title="${esc(nation.vintage)}">${esc(nation.vintage)}</span>` : ""}`;
 }
 
-// Phones scroll the whole bar sideways. Mark which ends have more to show (.more-l / .more-r) so CSS can fade
-// them: without a cue the yields look cut off after the second or third value.
+function watchWrapped(row) {
+  if (!row || row.dataset.wrapWatch) return;
+  row.dataset.wrapWatch = "1";
+  const update = () => {
+    const top = row.firstElementChild?.offsetTop ?? 0;
+    for (const child of row.children) child.classList.toggle("wrapped", child.offsetTop > top + 2);
+  };
+  if (typeof ResizeObserver === "function") new ResizeObserver(update).observe(row);
+  if (typeof MutationObserver === "function") new MutationObserver(update).observe(row, { childList: true });
+  addEventListener("resize", update);
+  update();
+}
+
 function watchBarOverflow(bar) {
   if (!bar || bar.dataset.overflowWatch) return;
   bar.dataset.overflowWatch = "1";
@@ -43,7 +57,6 @@ function watchBarOverflow(bar) {
     ro.observe(bar);
     for (const child of bar.children) ro.observe(child);
   }
-  // Extensions add top-bar buttons later.
   if (typeof MutationObserver === "function") new MutationObserver(queue).observe(bar, { childList: true, subtree: true });
   queue();
 }

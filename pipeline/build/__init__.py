@@ -1,15 +1,3 @@
-"""Builders, discovered automatically and run in dependency order.
-
-A builder is any module in this package that defines:
-
-    REQUIRES: list[str]   # interim names it reads (sources, or "_name" interims made by other builders)
-    PRODUCES: list[str]   # "_name" interims and/or web/data file names it writes
-    def build() -> None
-
-Optionally RUN_LAST = True (e.g. the catalog, which describes everything else).
-Modules without a `build` function (e.g. yields.py) are helpers, not builders.
-"""
-
 from __future__ import annotations
 
 import importlib
@@ -54,5 +42,4 @@ BUILDERS = {name: _MODS[name] for name in _order(_MODS)}
 
 
 def producers_of(outputs) -> list[str]:
-    """Builder names producing any of the given interim/web names."""
     return [n for n, m in BUILDERS.items() if set(m.PRODUCES) & set(outputs)]

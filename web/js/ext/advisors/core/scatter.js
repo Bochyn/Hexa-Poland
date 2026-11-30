@@ -1,16 +1,6 @@
-// Canvas scatter plot: hover, click, drag-rectangle brushing, size-by and colour-by. No pan or zoom.
-//
-// createScatter(host, opts) → {update(opts), setHot(key), setSelected(Set|null), destroy()}
-// opts:
-//   points: [{key, x, y, s?, c?, label, sub?}]     s = size value, c = colour value (or css colour with colorIsCss)
-//   x / y: {label, fmt(v), log, domain?}            axes (non-positive values are dropped on a log axis)
-//   size: {label, fmt, max = 13, min = 2} | null    radius ∝ √s
-//   color: (c, point) → css | null                  default: gold
-//   refLines: [{k, label}]                          lines y = k·x (e.g. affordability ratios)
-//   refX / refY: [{v, label}]                       vertical / horizontal reference lines
-//   labels: [key]                                   points to label with their name
-//   height = 300, ariaLabel
-//   onHover(point|null), onClick(point), onBrush(Set<key>|null)
+import { t } from "../../../i18n.js";
+import { int } from "../../../format.js";
+import { ink, rgba, RED, SLATE_DEEP, SLATE_LIGHT } from "../../../palette.js";
 import { esc, fin, clamp, scale, ticks, logTicks, pad, extent, sizeCanvas, onWidth } from "./util.js";
 
 const M = { l: 52, r: 12, t: 10, b: 38 };
@@ -31,10 +21,10 @@ export function createScatter(host, opts) {
 
   let o = opts;
   let W = 0, H = o.height || 300;
-  let pts = []; // [{p, px, py, r}]
+  let pts = [];
   let sx = null, sy = null;
   let hot = null, sel = null, brush = null, drag = null;
-  let kept = null; // the last brush rectangle (data coordinates), drawn dashed while its selection stands
+  let kept = null;
 
   function layout() {
     W = Math.max(220, Math.round(root.clientWidth || host.clientWidth || 400));
@@ -55,8 +45,8 @@ export function createScatter(host, opts) {
       r: o.size ? rmin + (rmax - rmin) * Math.sqrt(clamp((fin(p.s) ? p.s : 0) / smax, 0, 1)) : o.radius || 3,
     })).sort((a, b) => b.r - a.r);
     root._count = valid.length;
-    cv.setAttribute("aria-label", o.ariaLabel || `Scatter plot of ${valid.length} points: ${o.y?.label || "y"} against ${o.x?.label || "x"}`);
-    hint.textContent = o.brush === false ? "" : `${valid.length.toLocaleString("en-US")} points · drag to select`;
+    cv.setAttribute("aria-label", o.ariaLabel || t("adv.c.scatter_aria", { n: valid.length, y: o.y?.label || "y", x: o.x?.label || "x" }));
+    hint.textContent = o.brush === false ? "" : t("adv.c.scatter_hint", { n: int(valid.length), k: valid.length });
     draw();
   }
 
@@ -68,13 +58,13 @@ export function createScatter(host, opts) {
   function draw() {
     const c = sizeCanvas(cv, W, H);
     c.clearRect(0, 0, W, H);
-    // frame
-    c.fillStyle = "rgba(0,0,0,.22)";
+    const K = ink();
+    c.fillStyle = K.track;
     c.fillRect(M.l, M.t, W - M.l - M.r, H - M.t - M.b);
     c.font = "10px -apple-system, 'Segoe UI', system-ui, sans-serif";
     c.textBaseline = "middle";
-    c.strokeStyle = "rgba(201,164,92,.13)";
-    c.fillStyle = "rgba(232,220,192,.62)";
+    c.strokeStyle = K.line;
+    c.fillStyle = K.muted;
     c.lineWidth = 1;
     const fx = o.x?.fmt || String, fy = o.y?.fmt || String;
     for (const v of axisTicks(sx, sx.log)) {
@@ -91,8 +81,7 @@ export function createScatter(host, opts) {
       c.textAlign = "right";
       c.fillText(fy(v), M.l - 5, p);
     }
-    // axis titles
-    c.fillStyle = "rgba(236,208,142,.9)";
+    c.fillStyle = K.strong;
     c.font = "11px 'Palatino Linotype', Palatino, Georgia, serif";
     c.textAlign = "center";
     c.fillText(`${o.x?.label || ""}${sx.log ? " (log)" : ""}`, (M.l + W - M.r) / 2, H - 9);
@@ -101,14 +90,13 @@ export function createScatter(host, opts) {
     c.rotate(-Math.PI / 2);
     c.fillText(`${o.y?.label || ""}${sy.log ? " (log)" : ""}`, 0, 0);
     c.restore();
-    // reference lines
     c.save();
     c.beginPath();
     c.rect(M.l, M.t, W - M.l - M.r, H - M.t - M.b);
     c.clip();
     c.setLineDash([4, 4]);
-    c.strokeStyle = "rgba(236,208,142,.45)";
-    c.fillStyle = "rgba(236,208,142,.75)";
+    c.strokeStyle = K.lineStrong;
+    c.fillStyle = K.muted;
     c.font = "10px -apple-system, system-ui, sans-serif";
     for (const rl of o.refLines || []) {
       const [x0, x1] = sx.domain;
@@ -138,17 +126,16 @@ export function createScatter(host, opts) {
       if (r.label) { c.textAlign = "right"; c.fillText(r.label, W - M.r - 3, py - 7); }
     }
     c.setLineDash([]);
-    // points
-    const colorOf = o.color || (() => "#e0b54c");
+    const colorOf = o.color || (() => SLATE_DEEP);
     const drawPt = (q, faded) => {
       c.beginPath();
       c.arc(q.px, q.py, q.r, 0, Math.PI * 2);
       c.globalAlpha = faded ? 0.16 : 0.8;
-      c.fillStyle = faded ? "#8c8270" : colorOf(q.p.c, q.p);
+      c.fillStyle = faded ? SLATE_LIGHT : colorOf(q.p.c, q.p);
       c.fill();
       c.globalAlpha = faded ? 0.25 : 0.9;
       c.lineWidth = q.r > 4 ? 1 : 0.6;
-      c.strokeStyle = "rgba(14,10,4,.9)";
+      c.strokeStyle = K.panel;
       c.stroke();
     };
     c.globalAlpha = 1;
@@ -157,28 +144,25 @@ export function createScatter(host, opts) {
       for (const q of pts) if (sel.has(q.p.key)) drawPt(q, false);
     } else for (const q of pts) drawPt(q, false);
     c.globalAlpha = 1;
-    // labels
-    if (o.labels?.length) drawLabels(c);
+    if (o.labels?.length) drawLabels(c, K);
     c.restore();
-    // hot point
     const h = hot != null ? pts.find((q) => q.p.key === hot) : null;
     if (h) {
       c.beginPath();
       c.arc(h.px, h.py, h.r + 3, 0, Math.PI * 2);
       c.lineWidth = 4;
-      c.strokeStyle = "rgba(8,6,2,.9)";
+      c.strokeStyle = K.panel;
       c.stroke();
       c.lineWidth = 2;
-      c.strokeStyle = "#fff3c4";
+      c.strokeStyle = RED;
       c.stroke();
     }
-    // the standing brush (dashed) while its selection is on, then a brush being dragged
     if (kept && sel && !brush) {
       const x0 = sx(kept.x0), x1 = sx(kept.x1), y0 = sy(kept.y0), y1 = sy(kept.y1);
       c.save();
       c.setLineDash([4, 3]);
-      c.fillStyle = "rgba(236,208,142,.06)";
-      c.strokeStyle = "rgba(236,208,142,.75)";
+      c.fillStyle = rgba(SLATE_DEEP, 0.06);
+      c.strokeStyle = K.accent;
       c.lineWidth = 1;
       c.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
       c.strokeRect(Math.min(x0, x1) + 0.5, Math.min(y0, y1) + 0.5, Math.abs(x1 - x0), Math.abs(y1 - y0));
@@ -186,24 +170,21 @@ export function createScatter(host, opts) {
     }
     if (brush) {
       const x0 = Math.min(brush.x0, brush.x1), y0 = Math.min(brush.y0, brush.y1);
-      c.fillStyle = "rgba(236,208,142,.12)";
-      c.strokeStyle = "rgba(236,208,142,.9)";
+      c.fillStyle = rgba(SLATE_DEEP, 0.12);
+      c.strokeStyle = K.accent;
       c.lineWidth = 1;
       c.fillRect(x0, y0, Math.abs(brush.x1 - brush.x0), Math.abs(brush.y1 - brush.y0));
       c.strokeRect(x0 + 0.5, y0 + 0.5, Math.abs(brush.x1 - brush.x0), Math.abs(brush.y1 - brush.y0));
     }
   }
 
-  // Point labels, in priority order (o.labels), placed greedily: each tries right, left, above and below its dot
-  // and is skipped when every spot overlaps a label already placed, a labelled dot, or the plot's edge.
-  function drawLabels(c) {
+  function drawLabels(c, K) {
     c.font = "600 10px -apple-system, system-ui, sans-serif";
     c.textAlign = "left";
     c.textBaseline = "middle";
     const byKey = new Map(pts.map((q) => [q.p.key, q]));
     const placed = [];
     const list = o.labels.map((k) => byKey.get(k)).filter((q) => q && (!sel || sel.has(q.p.key)));
-    // The labelled dots themselves are obstacles too, so a label never sits on top of another named point.
     for (const q of list) placed.push({ x0: q.px - q.r, y0: q.py - q.r, x1: q.px + q.r, y1: q.py + q.r, dot: q });
     const H2 = 6.5;
     for (const q of list) {
@@ -228,9 +209,9 @@ export function createScatter(host, opts) {
       placed.push(at.b);
       c.lineWidth = 3;
       c.lineJoin = "round";
-      c.strokeStyle = "rgba(10,14,20,.9)";
+      c.strokeStyle = K.panel;
       c.strokeText(t, at.x, at.y);
-      c.fillStyle = "#f3e7c8";
+      c.fillStyle = K.text;
       c.fillText(t, at.x, at.y);
     }
   }
@@ -288,7 +269,7 @@ export function createScatter(host, opts) {
     if (e.button !== 0) return;
     const [mx, my] = pos(e);
     drag = { x0: mx, y0: my, moved: false };
-    try { cv.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
+    try { cv.setPointerCapture(e.pointerId); } catch {  }
   });
   cv.addEventListener("pointermove", (e) => {
     const [mx, my] = pos(e);
@@ -332,7 +313,6 @@ export function createScatter(host, opts) {
   });
   cv.addEventListener("pointerleave", () => { if (!drag) setHotInternal(null); });
   cv.addEventListener("pointercancel", () => { drag = null; brush = null; draw(); });
-  // Keyboard: arrows step through points by x; Enter clicks.
   cv.addEventListener("keydown", (e) => {
     if (!["ArrowLeft", "ArrowRight", "Enter", "Escape"].includes(e.key) || !pts.length) return;
     const byX = [...pts].sort((a, b) => a.px - b.px);

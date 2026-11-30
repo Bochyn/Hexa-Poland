@@ -1,5 +1,3 @@
-"""Hex grid invariants and the golden cases shared with web/js/hex.js."""
-
 import json
 import math
 import unittest
@@ -11,7 +9,7 @@ FIXTURE = Path(__file__).parent / "fixtures" / "hex_cases.json"
 
 
 class HexGridTest(unittest.TestCase):
-    grid = HexGrid(25.0, 117, 90)  # the production map size
+    grid = HexGrid(25.0, 117, 90)
 
     def test_center_roundtrip(self):
         g = self.grid
@@ -42,7 +40,6 @@ class HexGridTest(unittest.TestCase):
         self.assertEqual(g.cell_at(1e6, 10), -1)
 
     def test_nearest_center(self):
-        """cell_at picks the cell whose centre is nearest (away from exact ties)."""
         g = HexGrid(10.0, 8, 8)
         for k in range(2000):
             x, y = (k * 7.31) % 120, (k * 3.77) % 110
@@ -54,9 +51,8 @@ class HexGridTest(unittest.TestCase):
             self.assertAlmostEqual(d, best, places=9)
 
     def test_js_rounding_on_ties(self):
-        """Exact .5 ties round up like JS Math.round, not to even like Python's round()."""
         g = HexGrid(25.0, 12, 9)
-        x, y = -math.sqrt(3) * 25 / 2, 75.0  # the left edge of cell (0, 2): round() would say "outside"
+        x, y = -math.sqrt(3) * 25 / 2, 75.0
         self.assertEqual(g.cell_at(x, y), g.index(0, 2))
 
     def test_golden_fixture(self):

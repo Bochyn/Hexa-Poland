@@ -1,0 +1,485 @@
+{
+ "version": 1,
+ "vintage": {
+  "links": "Wikidata, test",
+  "power": "test"
+ },
+ "sources": [
+  "pl_gus_transport",
+  "jrc_ppdb"
+ ],
+ "groups": [
+  {
+   "id": "transport",
+   "name": "Transport",
+   "name_pl": "Transport"
+  },
+  {
+   "id": "energy",
+   "name": "Energy",
+   "name_pl": "Energia"
+  },
+  {
+   "id": "heritage",
+   "name": "Heritage",
+   "name_pl": "Dziedzictwo"
+  },
+  {
+   "id": "sport",
+   "name": "Sport",
+   "name_pl": "Sport"
+  }
+ ],
+ "categories": [
+  {
+   "id": "airport",
+   "group": "transport",
+   "name": "Airport",
+   "name_pl": "Lotnisko",
+   "linked": true
+  },
+  {
+   "id": "port",
+   "group": "transport",
+   "name": "Port",
+   "name_pl": "Port",
+   "linked": true
+  },
+  {
+   "id": "coal_plant",
+   "group": "energy",
+   "name": "Coal power plant",
+   "name_pl": "Elektrownia węglowa",
+   "linked": true
+  },
+  {
+   "id": "wind",
+   "group": "energy",
+   "name": "Wind farms",
+   "name_pl": "Wiatraki",
+   "linked": false
+  },
+  {
+   "id": "unesco",
+   "group": "heritage",
+   "name": "UNESCO site",
+   "name_pl": "Obiekt UNESCO",
+   "linked": true
+  },
+  {
+   "id": "landmark",
+   "group": "heritage",
+   "name": "Landmark building",
+   "name_pl": "Charakterystyczny budynek",
+   "linked": true
+  },
+  {
+   "id": "venue",
+   "group": "sport",
+   "name": "Sports venue",
+   "name_pl": "Obiekt sportowy",
+   "linked": true
+  }
+ ],
+ "places": [
+  {
+   "id": "airport:EPWA",
+   "category": "airport",
+   "layer": "hubs",
+   "ref": "EPWA",
+   "name": "Warszawa Chopin",
+   "x": 527.7,
+   "y": 375.6,
+   "cell": 4761,
+   "gmina": "1465011",
+   "gmina_name": "Warszawa",
+   "powiat": "1465",
+   "city": "1465",
+   "state": "MZ",
+   "point": "exact",
+   "text": "An airport in Warsaw.",
+   "text_pl": "Lotnisko w Warszawie.",
+   "figures": [
+    {
+     "key": "passengers",
+     "label": "Passengers",
+     "label_pl": "Pasażerowie",
+     "value": 24088535,
+     "unit": null,
+     "year": 2025,
+     "source": "pl_gus_transport",
+     "estimated": false
+    },
+    {
+     "key": "cargo",
+     "label": "Cargo",
+     "label_pl": "Ładunek",
+     "value": 146016,
+     "unit": "t",
+     "year": 2025,
+     "source": "pl_gus_transport",
+     "estimated": false
+    }
+   ],
+   "links": {
+    "qid": "Q123",
+    "wiki_pl": "Port lotniczy Warszawa-Okęcie",
+    "wiki_en": "Warsaw Chopin Airport",
+    "website": "https://www.lotnisko-chopina.pl/"
+   },
+   "match": {
+    "method": "id:P239",
+    "distance_km": null,
+    "note": null,
+    "note_pl": null
+   }
+  },
+  {
+   "id": "port:EPWA",
+   "category": "port",
+   "layer": "hubs",
+   "ref": "EPWA",
+   "name": "Port Test",
+   "x": 1,
+   "y": 2,
+   "cell": 1,
+   "gmina": null,
+   "gmina_name": null,
+   "powiat": null,
+   "city": null,
+   "state": "PM",
+   "point": "exact",
+   "text": "",
+   "text_pl": "",
+   "figures": [],
+   "links": {
+    "qid": null,
+    "wiki_pl": null,
+    "wiki_en": null,
+    "website": null
+   },
+   "match": {
+    "method": "none"
+   }
+  },
+  {
+   "id": "coal_plant:belchatow",
+   "category": "coal_plant",
+   "layer": "resources",
+   "ref": 7,
+   "name": "Elektrownia Bełchatów",
+   "x": 400,
+   "y": 400,
+   "cell": 5,
+   "gmina": "1001000",
+   "gmina_name": "Kleszczów",
+   "powiat": "1001",
+   "city": "1001",
+   "state": "LD",
+   "point": "exact",
+   "text": "A coal plant.",
+   "text_pl": "Elektrownia węglowa.",
+   "figures": [
+    {
+     "key": "capacity",
+     "label": "Capacity",
+     "label_pl": "Moc",
+     "value": 5298,
+     "unit": "MW",
+     "year": 2019,
+     "source": "jrc_ppdb",
+     "estimated": false
+    }
+   ],
+   "links": {
+    "qid": null,
+    "wiki_pl": null,
+    "wiki_en": null,
+    "website": null
+   },
+   "match": {
+    "method": "not_attempted"
+   }
+  },
+  {
+   "id": "wind:slug",
+   "category": "wind",
+   "layer": "resources",
+   "ref": 8,
+   "name": "Wiatraki gm. Kleszczów",
+   "x": 401,
+   "y": 401,
+   "cell": 6,
+   "gmina": "1001999",
+   "gmina_name": "Kleszczów",
+   "powiat": "1001",
+   "city": "1001",
+   "state": "LD",
+   "point": "gmina_centre",
+   "text": "",
+   "text_pl": "",
+   "figures": [
+    {
+     "key": "capacity",
+     "label": "Capacity",
+     "label_pl": "Moc",
+     "value": 12.5,
+     "unit": "MW",
+     "year": 2024,
+     "source": "jrc_ppdb",
+     "estimated": true
+    }
+   ],
+   "links": {
+    "qid": null,
+    "wiki_pl": null,
+    "wiki_en": null,
+    "website": null
+   },
+   "match": {
+    "method": "not_attempted"
+   }
+  },
+  {
+   "id": "unesco:33",
+   "category": "unesco",
+   "layer": "wonders",
+   "ref": "unesco-33",
+   "name": "Test UNESCO",
+   "x": 10,
+   "y": 10,
+   "cell": 2,
+   "gmina": "1001000",
+   "gmina_name": "Kleszczów",
+   "powiat": "1001",
+   "city": "1001",
+   "state": "LD",
+   "point": "area",
+   "text": "",
+   "text_pl": "",
+   "figures": [],
+   "links": {
+    "qid": "Q1",
+    "wiki_pl": null,
+    "wiki_en": null,
+    "website": null
+   },
+   "match": {
+    "method": "id:P757"
+   }
+  },
+  {
+   "id": "landmark:Q1",
+   "category": "landmark",
+   "layer": null,
+   "ref": "Q1",
+   "name": "Ratusz Testowy",
+   "x": 402,
+   "y": 402,
+   "cell": 9,
+   "gmina": "1001000",
+   "gmina_name": "Kleszczów",
+   "powiat": "1001",
+   "city": "1001",
+   "state": "LD",
+   "point": "exact",
+   "text": "",
+   "text_pl": "",
+   "figures": [],
+   "links": {
+    "qid": "Q1",
+    "wiki_pl": "Ratusz",
+    "wiki_en": null,
+    "website": null
+   },
+   "match": {
+    "method": "id:P3424"
+   }
+  },
+  {
+   "layer": null,
+   "x": 403,
+   "y": 403,
+   "gmina": "1001000",
+   "gmina_name": "Kleszczów",
+   "powiat": "1001",
+   "city": "1001",
+   "state": "LD",
+   "point": "exact",
+   "text": "",
+   "text_pl": "",
+   "links": {
+    "qid": "Q1",
+    "wiki_pl": null,
+    "wiki_en": null,
+    "website": null
+   },
+   "match": {
+    "method": "id:P115"
+   },
+   "id": "venue:Q1",
+   "category": "venue",
+   "ref": "Q1",
+   "name": "Hala Testowa",
+   "cell": 11,
+   "opened": 2009,
+   "figures": [
+    {
+     "key": "capacity",
+     "label": "Capacity (Wikidata)",
+     "label_pl": "Pojemność (Wikidane)",
+     "value": 2900,
+     "unit": null,
+     "year": 2019,
+     "source": "wikidata",
+     "estimated": false
+    }
+   ],
+   "clubs": [
+    {
+     "qid": "QA",
+     "name": "Skra Testowa",
+     "sport": "volleyball",
+     "league": "plusliga",
+     "top_league": true
+    },
+    {
+     "qid": "QB",
+     "name": "Basket Testowy",
+     "sport": "basketball",
+     "league": null,
+     "top_league": false
+    }
+   ]
+  },
+  {
+   "layer": null,
+   "x": 403,
+   "y": 403,
+   "gmina": "1001000",
+   "gmina_name": "Kleszczów",
+   "powiat": "1001",
+   "city": "1001",
+   "state": "LD",
+   "point": "exact",
+   "text": "",
+   "text_pl": "",
+   "links": {
+    "qid": "Q1",
+    "wiki_pl": null,
+    "wiki_en": null,
+    "website": null
+   },
+   "match": {
+    "method": "id:P115"
+   },
+   "id": "venue:Q2",
+   "category": "venue",
+   "ref": "Q2",
+   "name": "Stadion Testowy",
+   "cell": 12,
+   "opened": null,
+   "figures": [],
+   "clubs": [
+    {
+     "qid": "QC",
+     "name": "Klub Testowy",
+     "sport": "football",
+     "league": null,
+     "top_league": false
+    },
+    {
+     "qid": "QD",
+     "name": "Klub Testowy (hokej)",
+     "sport": "ice_hockey",
+     "league": null,
+     "top_league": false
+    }
+   ]
+  }
+ ],
+ "gmina_income": {
+  "year": 2025,
+  "sources": [
+   "pl_mf_jst"
+  ],
+  "count": 2479,
+  "median_property_tax_share": 0.0784,
+  "median_mining_fee_share": 0.0,
+  "thresholds": {
+   "property_tax_share": 0.1568,
+   "mining_fee_share": 0.02
+  },
+  "median_mining_fee_share_receiving": 0.0006,
+  "mining_fee_gminas": 1266
+ },
+ "gminas": {
+  "1001000": {
+   "name": "Kleszczów",
+   "powiat": "1001",
+   "revenue": 1,
+   "property_tax": 1,
+   "mining_fee": 1,
+   "property_tax_share": 0.456,
+   "mining_fee_share": 0.048,
+   "show_property_tax": true,
+   "show_mining_fee": true
+  },
+  "1001999": {
+   "name": "Cicha",
+   "powiat": "1001",
+   "revenue": 1,
+   "property_tax": 1,
+   "mining_fee": 0,
+   "property_tax_share": 0.05,
+   "mining_fee_share": 0.0,
+   "show_property_tax": false,
+   "show_mining_fee": false
+  }
+ },
+ "rules": {
+  "gmina_income": "Revenue is column R4 of Rb-27S."
+ },
+ "rules_pl": {
+  "gmina_income": "Dochody to kolumna R4 sprawozdania Rb-27S."
+ },
+ "landmarks": {
+  "1001": [
+   "unesco:33",
+   "landmark:Q1"
+  ]
+ },
+ "leagues": [
+  {
+   "id": "plusliga",
+   "name": "PlusLiga",
+   "sport": "volleyball",
+   "season": "2026/27",
+   "source": "pl_leagues",
+   "count": 14,
+   "matched": 12,
+   "note": "The highest men's volleyball league.",
+   "note_pl": "Najwyższa męska liga siatkówki."
+  }
+ ],
+ "clubs": {
+  "1001": [
+   {
+    "club": "QA",
+    "venue": "venue:Q1"
+   },
+   {
+    "club": "QB",
+    "venue": "venue:Q1"
+   },
+   {
+    "club": "QC",
+    "venue": "venue:Q2"
+   },
+   {
+    "club": "QD",
+    "venue": "venue:Q2"
+   }
+  ]
+ }
+}

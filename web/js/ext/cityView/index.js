@@ -1,28 +1,20 @@
-// City View: a Civ-style city screen as an app mode ("city").
-//
-//   * Clicking a city on the map opens it directly; the quick city panel (search, reports, state lists) gets an
-//     "Open City View" button. Esc or the ✕ leaves it and flies back to the camera from before.
-//   * URL: #city=<id>&view=city round-trips (the "view" hash key); Back leaves the view.
-//   * Map: the metro footprint is outlined in its state colour with a glow, the rest is dimmed; each hex shows
-//     estimated residents and its main land use; the metro's resource sites are labelled; its real districts
-//     (districts.json, BLS QCEW, plus military.json's Encampment) stand on nearby hexes at schematic positions.
-//   * Screen: a right-hand dock (a bottom sheet on phones), see screen.js.
-//   * Banners: zoomed in, the banners that show their yield row also carry the city-type badge (districts.json),
-//     handed to render/banners.js as app.state.cityBadges; districts.json loads the first time the map is zoomed in
-//     that far (or a City View opens).
-import { buildModel, placeDistricts } from "./model.js";
+import "./texts.js";
+import { t } from "../../i18n.js";
+import { buildModel, placeDistricts, cityFor, isTownEntry } from "./model.js";
+import { townPanel, townHtml, townLinkText } from "./town.js";
 import { badgeOf } from "./districts.js";
 import { createMapLayer } from "./mapLayer.js";
 import { createBannerFocus } from "./bannerFocus.js";
 import { render, goToSection } from "./screen.js";
 import { icon } from "../../ui/icon.js";
 import { esc } from "../../format.js";
+import { plural } from "../../i18n.js";
+import { powiatLabel } from "../../ui/infoPanel.js";
+import { openCountyCard } from "../../app/share.js";
 
 const MODE = "city";
 const CSS_HREF = new URL("../../../css/cityview.css", import.meta.url).href;
 
-// The stylesheet, injected once; resolves when it has loaded (or after a short timeout), so a City View opened
-// from a link on page load never shows unstyled.
 function injectCss() {
   if (document.getElementById("cityview-css")) return Promise.resolve();
   const l = document.createElement("link");
@@ -48,61 +40,96 @@ export async function install(app) {
   const origCityPanel = app.panels.city;
   let lastCtx = null;
 
-  // --- the quick panel: keep it, add an "Open City View" button -------------------------------------------------
   function addOpenButton(city) {
     const panel = app.panels.element;
     const head = panel?.querySelector(".cp-head");
     if (!head || head.querySelector(".cv-open")) return;
+    if (isTownEntry(city)) {
+      addTownPanel(panel, head, city);
+      return;
+    }
     const b = document.createElement("button");
     b.type = "button";
     b.className = "cv-open";
-    b.innerHTML = `<span class="cv-open-ic" aria-hidden="true">${icon("layers", "▦", { size: 15 })}</span><span>Open City View</span><span class="cv-open-go" aria-hidden="true">›</span>`;
-    b.title = `Open ${city.name} in the City View: its metro on the map, citizens, economy, workforce, resources and peers`;
+    b.innerHTML = `<span class="cv-open-ic" aria-hidden="true">${icon("layers", "▦", { size: 15 })}</span><span>${esc(t("cv.open"))}</span><span class="cv-open-go" aria-hidden="true">›</span>`;
+    b.title = t("cv.open.tip", { name: powiatLabel(city) });
     b.onclick = () => openCityView(city);
     head.appendChild(b);
     addDistrictsLink(panel, city);
+    const finSlot = panel.querySelector("[data-fin-teaser]");
+    if (finSlot) {
+      const openFin = () => openCityView(city, { section: "finance" });
+      finSlot.setAttribute("role", "button");
+      finSlot.tabIndex = 0;
+      finSlot.onclick = openFin;
+      finSlot.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openFin(); } };
+      finSlot.classList.add("fin-teaser-link");
+    }
   }
 
-  // The quick panel's industry list (ACS C24030: where residents work) is not the City View's Districts (BLS QCEW:
-  // industries concentrated in the metro's own jobs). A line under it says so and opens the Districts tab.
+  function addTownPanel(panel, head, city) {
+    const model = townPanel(city, app.cityById, app.data.counties);
+    if (model.city) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "cv-open";
+      b.innerHTML = `<span class="cv-open-ic" aria-hidden="true">${icon("layers", "▦", { size: 15 })}</span><span>${esc(townLinkText(model))}</span><span class="cv-open-go" aria-hidden="true">›</span>`;
+      b.title = t("cv.town.openTip", { name: model.city.label || model.city.name });
+      b.onclick = () => openCityView(app.cityById.get(model.city.id));
+      head.appendChild(b);
+    }
+    Promise.resolve(app.loadCounties?.()).then((counties) => {
+      if (panel.dataset.kind !== "city" || panel.querySelector(".cv-town") || !head.isConnected) return;
+      const html = townHtml(townPanel(city, app.cityById, counties));
+      if (!html) return;
+      const sec = document.createElement("section");
+      sec.className = "cp-section cv-town";
+      sec.innerHTML = html;
+      for (const s2 of panel.querySelectorAll(".cp-section")) if (s2.querySelector("h3")?.textContent === t("panel.data")) s2.remove();
+      panel.querySelector(".cp-foot")?.before(sec);
+    }, () => {});
+  }
+
   function addDistrictsLink(panel, city) {
-    const sec = [...panel.querySelectorAll(".cp-section")].find((s) => /where (people|residents) work/i.test(s.querySelector("h3")?.textContent || ""));
+    if (!app.data.districts?.cities?.[city.id]?.districts?.length) return;
+    const sec = [...panel.querySelectorAll(".cp-section")].find((s) => s.querySelector("h3")?.textContent === t("panel.jobsTop"));
     if (!sec || sec.querySelector(".cv-plink")) return;
     const p = document.createElement("p");
     p.className = "cv-plink";
-    p.innerHTML = `These are residents' industries (ACS). The metro's specialised districts, from jobs counted at employers (BLS QCEW), are in the City View. <button type="button">Districts ›</button>`;
+    p.innerHTML = `${esc(t("cv.plink"))} <button type="button">${esc(t("cv.plink.go"))} ›</button>`;
     p.querySelector("button").onclick = () => openCityView(city, { section: "districts" });
     sec.appendChild(p);
   }
   app.panels.city = (city, ctx) => {
     lastCtx = ctx;
     if (app.mode === MODE) {
-      app.panels.close(); // the City View replaces the quick panel while it is open
-      show(city);
+      app.panels.close();
+      const own = cityFor(city, app.cityById);
+      if (own && own !== city) app.selectCity(own, { fly: false });
+      else if (own) show(own);
       return;
     }
     origCityPanel(city, ctx);
     addOpenButton(city);
   };
 
-  // The quick panel's callbacks, for when it was opened before this extension installed (a #city= link).
   const fallbackCtx = () => ({
     w: app.w, nation: app.data.nation, states: app.data.states, cities: app.data.cities,
+    loadData: (name) => app.loadData(name),
     onClose: () => app.clearSelection(),
     onPedia: () => app.pedia?.open?.("Yields"),
     onState: (idx) => app.selectState(idx, { fly: true }),
     onCity: (c) => app.selectCity(c, { fly: true }),
   });
 
-  // opts.section (citizens, districts, economy, workforce, resources, compare) scrolls the dock to that section.
   function openCityView(city, opts = {}) {
+    city = cityFor(city, app.cityById);
     if (!city) return;
     cv.section = opts.section || null;
     if (app.mode === MODE) app.selectCity(city, { fly: false });
     else app.setMode(MODE, { id: city.id });
   }
 
-  // --- showing a city -------------------------------------------------------------------------------------------
   function dockWidth() {
     const w = innerWidth;
     return w >= 1500 ? 470 : w >= 1100 ? 430 : Math.max(340, Math.round(w * 0.42));
@@ -114,20 +141,24 @@ export async function install(app) {
     cv.city = city;
     const m = buildModel(app, city);
     m.cityList = app.data.cities;
+    m.sources = app.data.sources || [];
     m.landColor = layer.landColor;
     cv.model = m;
-    layer.set(m); // a new model restarts the border animation
+    layer.set(m);
     banners.set(m);
     cv.pinned = -1;
     layer.focus(-1);
 
-    cv.dock = app.ui.dock("right", { width: dockWidth(), label: `City View: ${city.name}` });
+    cv.dock = app.ui.dock("right", { width: dockWidth(), label: t("cv.dock.label", { name: powiatLabel(city) }) });
     if (!same) {
       render(cv.dock, m, {
         onClose: () => leave(true),
+        onCard: () => openCountyCard(app, city),
         onState: (idx) => { leave(false); app.selectState(idx, { fly: true }); },
         onPeer: (id) => openCityView(app.cityById.get(id)),
         onSite: (s) => flyToSite(s),
+        sources: app.data.sources,
+        onPlace: (place) => app.placeCard?.open(place, { fly: true }),
         onSiteHover: (s) => layer.focus(s ? s.item.cell ?? -1 : cv.pinned),
         onPedia: () => app.pedia?.open?.("Yields"),
         loadCounties: () => app.loadCounties(),
@@ -153,8 +184,6 @@ export async function install(app) {
     };
     app.setHighlight(cv.highlight);
     updateLegend(m);
-    // After the caller's own camera move (main.js selectCity(…, {fly: true}) flies to the city right after
-    // calling the panel), so the metro framing wins.
     if (fit) queueMicrotask(() => { if (cv.model === m) fitMetro(m); });
     app.hash.update();
     app.requestDraw();
@@ -169,10 +198,16 @@ export async function install(app) {
     if (!b) return;
     const R = app.w.grid.R;
     const mobile = app.isMobile();
-    // Room for the city banner above, the lens dock below and the legend at the top left.
-    app.fitBounds(b.x0, b.y0, b.x1, b.y1, {
+    let { x0, x1 } = b;
+    const free = app.visibleArea?.();
+    if ((mobile || (free && free.x1 - free.x0 < 760)) && m.city.cell != null) {
+      const cx = app.w.grid.cx(m.city.cell), half = Math.max(cx - b.x0, b.x1 - cx);
+      x0 = cx - half;
+      x1 = cx + half;
+    }
+    app.fitBounds(x0, b.y0, x1, b.y1, {
       padTop: mobile ? 72 : 84, padBottom: mobile ? 16 : 86, padLeft: mobile ? 16 : 60, padRight: mobile ? 16 : 40,
-      maxScale: 90 / R, ms: 850,
+      maxScale: 50 / R, ms: 850,
     });
   }
 
@@ -180,20 +215,17 @@ export async function install(app) {
     const it = s.item;
     const g = app.w.grid;
     const x = it.cell != null ? g.cx(it.cell) : it.x, y = it.cell != null ? g.cy(it.cell) : it.y;
-    app.flyTo(x, y, Math.max(app.cam.scale, 70 / g.R), 700);
+    app.flyTo(x, y, Math.max(app.cam.scale, 6), 700);
     cv.pinned = it.cell ?? -1;
     layer.focus(cv.pinned);
   }
 
-  // --- map legend (schematic note) --------------------------------------------------------------------------------
-  // One line (swatch · NAME · N hexes · ⓘ); the ⓘ opens the key and the note on the schematic districts. On
-  // desktop the "districts are schematic" line stays visible while folded; on phones only the one line shows.
   const LEGEND_KEY = "cityview.legendOpen";
-  let legendOpen = null; // null: not chosen by the viewer yet
+  let legendOpen = null;
   try {
     const v = localStorage.getItem(LEGEND_KEY);
     if (v === "1" || v === "0") legendOpen = v === "1";
-  } catch { /* storage blocked */ }
+  } catch {  }
 
   function updateLegend(m) {
     if (!cv.legend) {
@@ -203,22 +235,22 @@ export async function install(app) {
       cv.legend.addEventListener("click", (e) => {
         if (!e.target.closest(".cv-ml-i")) return;
         legendOpen = !cv.legend.classList.contains("open");
-        try { localStorage.setItem(LEGEND_KEY, legendOpen ? "1" : "0"); } catch { /* storage blocked */ }
+        try { localStorage.setItem(LEGEND_KEY, legendOpen ? "1" : "0"); } catch {  }
         setLegendOpen(legendOpen);
       });
       document.body.appendChild(cv.legend);
     }
     const col = `rgb(${m.stateRGB.map((v) => v | 0).join(",")})`;
     const n = m.footprint.length;
-    cv.legend.setAttribute("aria-label", `${m.city.name} metro on the map`);
+    cv.legend.setAttribute("aria-label", t("cv.legend.label", { name: powiatLabel(m.city) }));
     cv.legend.innerHTML = `
-      <div class="cv-ml-t"><i class="cv-ml-sw" style="--sc:${col}"></i><b title="${esc(m.city.full || m.city.name)}">${esc(m.city.name)}</b><span class="cv-ml-k">· ${n} hex${n === 1 ? "" : "es"}</span><button type="button" class="cv-ml-i" aria-controls="cv-ml-body" title="Map key">i</button></div>
-      <div class="cv-ml-sch">${icon("layers", "▦", { size: 11 })}District positions are schematic</div>
+      <div class="cv-ml-t"><i class="cv-ml-sw" style="--sc:${col}"></i><b title="${esc(m.city.full || m.city.name)}">${esc(powiatLabel(m.city))}</b><span class="cv-ml-k">· ${esc(t("cv.legend.hexes", { n, hexes: plural(n, [t("cv.hex.one"), t("cv.hex.few"), t("cv.hex.many")]) }))}</span><button type="button" class="cv-ml-i" aria-controls="cv-ml-body" title="${esc(t("cv.legend.key"))}">i</button></div>
+      <div class="cv-ml-sch">${icon("layers", "▦", { size: 11 })}${esc(t("cv.legend.schematic"))}</div>
       <div class="cv-ml-body" id="cv-ml-body">
-        <div class="cv-ml-r"><span class="cv-ml-pill">${icon("pop", "👥", { size: 11 })}≈</span>residents per hex <small>(density × area)</small></div>
-        <div class="cv-ml-r"><span class="cv-ml-pill">${icon("l-developed", "▦", { size: 11 })}%</span>main land use</div>
-        <div class="cv-ml-r"><span class="cv-ml-hex" aria-hidden="true"></span>districts: real specialisations <small>(BLS QCEW)</small></div>
-        <p class="cv-ml-n">The districts are real (industries with a high share of the metro's jobs), but their positions are schematic: they are not where the jobs are.</p>
+        <div class="cv-ml-r"><span class="cv-ml-pill">${icon("pop", "👥", { size: 11 })}≈</span>${esc(t("cv.legend.residents"))} <small>${esc(t("cv.legend.residentsHow"))}</small></div>
+        <div class="cv-ml-r"><span class="cv-ml-pill">${icon("l-developed", "▦", { size: 11 })}%</span>${esc(t("cv.legend.land"))}</div>
+        <div class="cv-ml-r"><span class="cv-ml-hex" aria-hidden="true"></span>${esc(t("cv.legend.districts"))} <small>${esc(t("cv.legend.districtsSrc"))}</small></div>
+        <p class="cv-ml-n">${esc(t("cv.legend.note"))}</p>
       </div>`;
     setLegendOpen(legendOpen ?? false);
   }
@@ -228,11 +260,10 @@ export async function install(app) {
     const b = cv.legend.querySelector(".cv-ml-i");
     if (b) {
       b.setAttribute("aria-expanded", open ? "true" : "false");
-      b.setAttribute("aria-label", open ? "Hide the map key" : "Show the map key");
+      b.setAttribute("aria-label", t(open ? "cv.legend.hide" : "cv.legend.show"));
     }
   }
 
-  // --- swipe the bottom sheet down to close (phones) ----------------------------------------------------------------
   function installSwipe(el) {
     if (el._cvSwipe) return;
     el._cvSwipe = true;
@@ -263,11 +294,9 @@ export async function install(app) {
     el.addEventListener("pointercancel", end);
   }
 
-  // --- animation (the border's glow and marching line) -------------------------------------------------------------
   function startAnim() {
     stopAnim();
     if (!layer.animates()) return;
-    // The layer settles on a still frame a few seconds after a city opens: draw that frame, then stop.
     cv.timer = setInterval(() => {
       if (!document.hidden) app.requestDraw();
       if (!layer.animates()) stopAnim();
@@ -278,9 +307,6 @@ export async function install(app) {
     cv.timer = 0;
   }
 
-  // The hover tooltip says "Click to open the city"; inside the City View that is wrong for the open city (it is
-  // already open: the line goes) and for its neighbours (a click switches the view). The tooltip belongs to the
-  // core, so this rewrites its line after the core has drawn it.
   let hoverCity = null;
   app.on("hover", (h) => { hoverCity = h?.city || null; });
   const tipObserver = new MutationObserver(() => {
@@ -288,18 +314,17 @@ export async function install(app) {
     const tip = document.getElementById("tooltip");
     if (!tip) return;
     for (const s of tip.querySelectorAll("span.muted")) {
-      if (s.textContent !== "Click to open the city") continue;
+      if (s.textContent !== t("tip.openCity")) continue;
       if (hoverCity === cv.city) {
         const br = s.previousSibling;
         if (br && br.nodeName === "BR") br.remove();
         s.remove();
       } else {
-        s.textContent = "Click to open its City View";
+        s.textContent = t("cv.tip.switch");
       }
     }
   });
 
-  // --- the mode ---------------------------------------------------------------------------------------------------
   function leave(restoreCam) {
     if (app.mode !== MODE) return;
     cv.restoreCam = restoreCam;
@@ -308,7 +333,7 @@ export async function install(app) {
 
   app.registerMode(MODE, {
     enter(p) {
-      const city = (p?.id && app.cityById.get(String(p.id))) || app.state.selectedCity;
+      const city = cityFor((p?.id && app.cityById.get(String(p.id))) || app.state.selectedCity, app.cityById);
       if (!city) {
         queueMicrotask(() => app.mode === MODE && app.setMode(null));
         return;
@@ -322,7 +347,7 @@ export async function install(app) {
         cv.resForced = true;
         app.setShowResources(true);
       }
-      if (app.state.selectedCity !== city) app.selectCity(city, { fly: false }); // → app.panels.city → show()
+      if (app.state.selectedCity !== city) app.selectCity(city, { fly: false });
       else {
         app.panels.close();
         show(city);
@@ -363,7 +388,6 @@ export async function install(app) {
           app.requestDraw();
         }
         cv.prevCam = null;
-        // Back to where we came from: the quick panel if it was open, else nothing selected.
         if (city && app.state.selectedCity === city) {
           if (cv.fromPreview) {
             origCityPanel(city, lastCtx || fallbackCtx());
@@ -376,32 +400,32 @@ export async function install(app) {
     },
   });
 
-  // The selection moved elsewhere (a state, nothing, Back in the browser): leave without flying back.
   app.on("select", (sel) => {
     if (app.mode !== MODE || cv.exiting) return;
-    if (sel?.kind === "city") return; // app.panels.city already switched the view
+    if (sel?.kind === "city") return;
     cv.restoreCam = false;
     app.setMode(null);
   });
 
-  // Map clicks: a city opens (or switches) the City View; inside the metro clicks stay in it; a click outside
-  // closes it.
   app.on("mapclick", (e) => {
-    if (app.mode && app.mode !== MODE) return false; // another extension's mode owns the clicks
+    if (app.mode && app.mode !== MODE) return false;
     if (app.mode !== MODE) {
-      if (e.city) {
+      if (e.city && !isTownEntry(e.city)) {
         openCityView(e.city);
         return true;
       }
       return false;
     }
     if (e.city) {
-      if (e.city !== cv.city) openCityView(e.city);
+      const own = cityFor(e.city, app.cityById);
+      if (own && own !== cv.city) openCityView(own);
       return true;
     }
+    if (e.layer && e.item && app.placeCard?.usable && app.placeCard.openForItem(e.layer, e.item, null)) return true;
     const m = cv.model;
     if (e.resource && m && e.resource.cbsa === m.city.id) {
       const s = m.sites.find((x) => x.item === e.resource);
+      if (app.placeCard?.usable) app.placeCard.openForResource(e.resource, null);
       if (s) {
         cv.pinned = s.item.cell ?? -1;
         layer.focus(cv.pinned);
@@ -413,46 +437,39 @@ export async function install(app) {
       return true;
     }
     if (m && m.mask.has(e.cell)) return true;
-    // Outside the metro: the click only closes the City View (the camera stays where the user is looking).
     cv.restoreCam = false;
     app.setMode(null);
     return true;
   });
 
-  // URL: #city=<id>&view=city
   app.hash.register("view", {
     get: () => (app.mode === MODE && cv.city ? "city" : null),
     set(v) {
       if (v === "city") {
-        const city = app.state.selectedCity;
+        const city = cityFor(app.state.selectedCity, app.cityById);
         if (!city) return;
         if (app.mode !== MODE) app.setMode(MODE, { id: city.id });
         else if (cv.city !== city) show(city);
       } else if (app.mode === MODE) {
-        cv.restoreCam = false; // the URL's own camera ("at") wins
+        cv.restoreCam = false;
         app.setMode(null);
       }
     },
   });
 
-  // A dock-width change on resize (desktop) keeps the dock proportionate.
   let rz = 0;
   addEventListener("resize", () => {
     clearTimeout(rz);
     rz = setTimeout(() => {
-      if (app.mode === MODE && cv.dock && !app.isMobile()) app.ui.dock("right", { width: dockWidth(), label: `City View: ${cv.city?.name || ""}` });
+      if (app.mode === MODE && cv.dock && !app.isMobile()) app.ui.dock("right", { width: dockWidth(), label: t("cv.dock.label", { name: powiatLabel(cv.city) }) });
     }, 150);
   });
 
-  // If the quick panel is already showing a city (a #city= link opened before we installed), add the button.
   if (app.state.selectedCity && app.panels.element && !app.panels.element.hidden && app.panels.element.dataset.kind === "city") {
     addOpenButton(app.state.selectedCity);
   }
 
-  // --- city-type badges on the map banners ------------------------------------------------------------------------
-  // render/banners.js draws a badge on banners that show their yield row (zoomed in) when app.state.cityBadges
-  // (Map id → {label, color}) has one. districts.json is big, so it loads only once the map is zoomed in that far.
-  const BADGE_RPX = 24; // banners.js shows yield rows above this hex radius
+  const BADGE_RPX = 24;
   function setBadges(dd) {
     if (!dd?.cities) return;
     const map = new Map();

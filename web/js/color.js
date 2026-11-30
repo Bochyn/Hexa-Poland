@@ -5,7 +5,6 @@ export function parseHex(hex) {
 
 export const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
-// k > 0 lightens toward white, k < 0 darkens toward black.
 export function shade(c, k) {
   return k >= 0 ? mix(c, [255, 255, 255], k) : mix(c, [0, 0, 0], -k);
 }
@@ -25,13 +24,11 @@ export function rampColor(stops, t) {
   return mix(stops[k], stops[k + 1], f - k);
 }
 
-// Civ-style "player colours" for states; neighbouring states get different ones.
 export const STATE_PALETTE = [
   "#d8483f", "#3b7dd8", "#e2b23a", "#3aa865", "#9a58d0", "#e57c32",
   "#2fb3b0", "#d9549b", "#8cb83a", "#5b6fd8", "#b8653a", "#56c1e6",
 ].map(parseHex);
 
-// Relative luminance (0..1) of an [r, g, b] colour, for picking readable text on top of it.
 export function luminance(c) {
   const f = (v) => {
     v /= 255;

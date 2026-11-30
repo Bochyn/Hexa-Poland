@@ -1,28 +1,46 @@
-// Keyboard & mouse cheat-sheet.
 import { icon } from "../ui/icon.js";
+import { esc } from "../format.js";
+import { t } from "../i18n.js";
+import { REPO_URL, AUTHOR } from "../brand.js";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
 const MOD = isMac ? "⌘" : "Ctrl";
 
-const ROWS = [
-  ["Move", [
-    [["Drag", "←↑→↓", "WASD"], "Pan the map"],
-    [["Scroll", "+", "–"], "Zoom in and out"],
-    [["Double-click"], "Zoom in on a spot"],
-    [["Two fingers"], "Pinch to zoom, drag to pan (touch)"],
-    [["Minimap"], "Click or drag to jump"],
+const touchRows = () => [
+  [t("help.move"), [
+    [[t("help.t.drag")], t("help.pan")],
+    [[t("help.t.pinch")], t("help.zoom")],
+    [[t("help.k.minimap")], t("help.t.minimap")],
   ]],
-  ["Explore", [
-    [["Click city"], "Open the city screen"],
-    [["Click land"], "Open that state"],
-    [["/", `${MOD} K`], "Search cities and states"],
-    [["L", "Shift L"], "Next / previous lens"],
-    [["Legend"], "Hover or drag the scale to show only that range"],
-    [["R"], "Show or hide resources"],
+  [t("help.explore"), [
+    [[t("help.t.city")], t("help.t.openCity")],
+    [[t("help.t.land")], t("help.openVoivodeship")],
+    [[t("help.t.lensLand")], t("help.t.lensValue")],
+    [[t("help.t.search")], t("help.search")],
+    [[t("help.k.legend")], t("help.t.legendOpen")],
   ]],
-  ["Panels", [
-    [["?"], "This help"],
-    [["Esc"], "Close help, search, Almanac, then the panel"],
+];
+
+const rows = () => (matchMedia("(pointer: coarse)").matches ? touchRows() : keyRows());
+const keyRows = () => [
+  [t("help.move"), [
+    [[t("help.k.drag"), "←↑→↓", "WASD"], t("help.pan")],
+    [[t("help.k.scroll"), "+", "–"], t("help.zoom")],
+    [[t("help.k.double")], t("help.zoomSpot")],
+    [[t("help.k.fingers")], t("help.touch")],
+    [[t("help.k.minimap")], t("help.minimap")],
+  ]],
+  [t("help.explore"), [
+    [[t("help.k.city")], t("help.openCity")],
+    [[t("help.k.land")], t("help.openVoivodeship")],
+    [["/", `${MOD} K`], t("help.search")],
+    [["L", "Shift L"], t("help.lens")],
+    [[t("help.k.legend")], t("help.legend")],
+    [["R"], t("help.resources")],
+  ]],
+  [t("help.panels"), [
+    [["?"], t("help.this")],
+    [["Esc"], t("help.esc")],
   ]],
 ];
 
@@ -32,15 +50,17 @@ export function initHelp() {
   const card = modal.querySelector(".help-card");
   let restore = null;
   card.innerHTML = `
-    <button class="icon-btn help-close" data-close aria-label="Close help">${icon("close", "✕", { size: 13 })}</button>
-    <h2 id="help-title">${icon("help", "?", { size: 22 })}<span>Controls</span></h2>
-    <div class="help-cols">${ROWS.map(([title, rows]) => `
-      <section><h3>${title}</h3>${rows.map(([keys, what]) => `
-        <div class="help-row"><span class="keys">${keys.map((k) => `<kbd>${k}</kbd>`).join("")}</span><span>${what}</span></div>`).join("")}
+    <button class="icon-btn help-close" data-close aria-label="${esc(t("help.close"))}">${icon("close", "✕", { size: 13 })}</button>
+    <div class="help-brand">${document.querySelector("#topbar .brand-mark")?.outerHTML || ""}<div><div class="help-name">${esc(t("app.name"))}</div><div class="help-tagline">${esc(t("app.tagline"))}</div></div></div>
+    <h2 id="help-title">${icon("help", "?", { size: 22 })}<span>${esc(t("help.title"))}</span></h2>
+    <div class="help-cols">${rows().map(([title, list]) => `
+      <section><h3>${esc(title)}</h3>${list.map(([keys, what]) => `
+        <div class="help-row"><span class="keys">${keys.map((k) => `<kbd>${esc(k)}</kbd>`).join("")}</span><span>${esc(what)}</span></div>`).join("")}
       </section>`).join("")}</div>
-    <p class="help-foot">Every number traces back to public data: open the <b>Almanac</b> for sources.
-      The link in the address bar always reopens this exact view.
-      Source code: <a href="usaciv-source.zip" download>usaciv-source.zip</a> (MIT; run it with uv, see its README).</p>`;
+    <p class="help-foot">${t("help.trace", { almanac: `<b>${esc(t("topbar.almanac"))}</b>` })}
+      ${esc(t("help.code"))} <a href="${esc(REPO_URL)}" target="_blank" rel="noopener">${esc(REPO_URL.replace(/^https?:\/\//, ""))}</a> (${esc(t("help.license"))})</p>
+    <p class="help-foot help-legal">${esc(t("legal.footer"))}</p>
+    <p class="help-foot help-by">${esc(t("app.byline"))} <a href="${esc(AUTHOR.url)}" target="_blank" rel="noopener">${esc(AUTHOR.name)}</a>, ${esc(AUTHOR.role)} <a href="${esc(AUTHOR.studioUrl)}" target="_blank" rel="noopener">${esc(AUTHOR.studio)}</a></p>`;
 
   const close = () => {
     if (modal.hidden) return;
@@ -53,8 +73,11 @@ export function initHelp() {
   });
   modal.addEventListener("keydown", (e) => {
     if (e.key !== "Tab") return;
-    e.preventDefault(); // the only focusable control is the close button
-    card.querySelector("[data-close]").focus();
+    const f = [...card.querySelectorAll("button, a[href]")].filter((x) => x.offsetParent);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   });
 
   return {

@@ -1,0 +1,540 @@
+{
+ "choices": [
+  {
+   "nip": "5260215088",
+   "wikidata": "Q1160928",
+   "relation": "own",
+   "why": "mBank: official site of the Wikidata item Q1160928 is mbank.pl"
+  },
+  {
+   "nip": "7791011327",
+   "wikidata": "Q1688026",
+   "relation": "group",
+   "why": "Jerónimo Martins group (robots.txt of the company's own site keeps us out): official site of the Wikidata item Q1688026 is jeronimomartins.com"
+  },
+  {
+   "nip": "9462593855",
+   "wikidata": "Q787714",
+   "relation": "group",
+   "why": "PGE Polska Grupa Energetyczna; PGE Dystrybucja is a PGE group company: official site of the Wikidata item Q787714 is pgesa.pl"
+  },
+  {
+   "nip": "5252674798",
+   "wikidata": "Q58014",
+   "relation": "own",
+   "why": "Allegro: official site of the Wikidata item Q58014 is allegro.pl"
+  },
+  {
+   "nip": "7270019183",
+   "wikidata": "Q316004",
+   "relation": "group",
+   "why": "Rossmann group: official site of the Wikidata item Q316004 is rossmann.de"
+  },
+  {
+   "nip": "6793108059",
+   "wikidata": "Q3182097",
+   "relation": "own",
+   "why": "InPost: official site of the Wikidata item Q3182097 is inpost.pl"
+  },
+  {
+   "nip": "6793081395",
+   "wikidata": "Q3182097",
+   "relation": "group",
+   "why": "InPost group; Paczkomaty is the InPost locker company: official site of the Wikidata item Q3182097 is inpost.pl"
+  },
+  {
+   "nip": "6751373354",
+   "wikidata": "Q1852556",
+   "relation": "group",
+   "why": "Philip Morris International (the group mark, not a cigarette brand): official site of the Wikidata item Q1852556 is pmi.com"
+  },
+  {
+   "nip": "9542824564",
+   "wikidata": "Q679322",
+   "relation": "group",
+   "why": "Saudi Aramco, owner of Aramco Fuels Poland: official site of the Wikidata item Q679322 is aramco.com"
+  },
+  {
+   "nip": "5270103385",
+   "wikidata": "Q54078",
+   "relation": "group",
+   "why": "IKEA: official site of the Wikidata item Q54078 is ikea.com"
+  },
+  {
+   "nip": "7822441254",
+   "wikidata": "Q695087",
+   "relation": "group",
+   "why": "Mars, Incorporated: official site of the Wikidata item Q695087 is mars.com"
+  },
+  {
+   "nip": "5691584815",
+   "wikidata": "Q162345",
+   "relation": "group",
+   "why": "LG Electronics: official site of the Wikidata item Q162345 is lg.com"
+  },
+  {
+   "nip": "5211014579",
+   "wikidata": "Q219960",
+   "relation": "group",
+   "why": "Scania: official site of the Wikidata item Q219960 is scania.com"
+  },
+  {
+   "nip": "5862205381",
+   "wikidata": "Q825943",
+   "relation": "group",
+   "why": "BorgWarner: official site of the Wikidata item Q825943 is borgwarner.com"
+  },
+  {
+   "nip": "5272997145",
+   "wikidata": "Q825943",
+   "relation": "group",
+   "why": "BorgWarner: official site of the Wikidata item Q825943 is borgwarner.com"
+  },
+  {
+   "nip": "5252195885",
+   "wikidata": "Q907265",
+   "relation": "group",
+   "why": "Brembo: official site of the Wikidata item Q907265 is brembo.com"
+  },
+  {
+   "nip": "5210421928",
+   "wikidata": "Q681316",
+   "relation": "group",
+   "why": "Strabag: official site of the Wikidata item Q681316 is strabag.com"
+  },
+  {
+   "nip": "8141019514",
+   "wikidata": "Q971649",
+   "relation": "group",
+   "why": "ORLEN group: official site of the Wikidata item Q971649 is orlen.pl"
+  },
+  {
+   "nip": "5252496411",
+   "wikidata": "Q971649",
+   "relation": "group",
+   "why": "ORLEN group, owner of PGNiG and so of Polska Spółka Gazownictwa: official site of the Wikidata item Q971649 is orlen.pl"
+  },
+  {
+   "nip": "9281005205",
+   "wikidata": "Q678565",
+   "relation": "group",
+   "why": "Saint-Gobain: official site of the Wikidata item Q678565 is saint-gobain.com"
+  },
+  {
+   "nip": "5220101585",
+   "wikidata": "Q678565",
+   "relation": "group",
+   "why": "Saint-Gobain: official site of the Wikidata item Q678565 is saint-gobain.com"
+  },
+  {
+   "nip": "6521377785",
+   "wikidata": "Q1305281",
+   "relation": "group",
+   "why": "Valeo: official site of the Wikidata item Q1305281 is valeo.com"
+  },
+  {
+   "nip": "5932428012",
+   "wikidata": "Q48872",
+   "relation": "group",
+   "why": "Eaton: official site of the Wikidata item Q48872 is eaton.com"
+  },
+  {
+   "nip": "9372422570",
+   "wikidata": "Q48872",
+   "relation": "group",
+   "why": "Eaton: official site of the Wikidata item Q48872 is eaton.com"
+  },
+  {
+   "nip": "6961413485",
+   "wikidata": "Q1890550",
+   "relation": "group",
+   "why": "MANN+HUMMEL: official site of the Wikidata item Q1890550 is mann-hummel.com"
+  },
+  {
+   "nip": "7872082188",
+   "wikidata": "Q20718",
+   "relation": "group",
+   "why": "Samsung Electronics: official site of the Wikidata item Q20718 is samsung.com"
+  },
+  {
+   "nip": "8280001819",
+   "wikidata": "Q397401",
+   "relation": "group",
+   "why": "Japan Tobacco International: official site of the Wikidata item Q397401 is jti.com"
+  },
+  {
+   "nip": "8133606674",
+   "wikidata": "Q358594",
+   "relation": "group",
+   "why": "Collins Aerospace (Hamilton Sundstrand is a Collins company): official site of the Wikidata item Q358594 is collinsaerospace.com"
+  },
+  {
+   "nip": "8130267970",
+   "wikidata": "Q173150",
+   "relation": "group",
+   "why": "Pratt & Whitney: official site of the Wikidata item Q173150 is prattwhitney.com"
+  },
+  {
+   "nip": "7130005502",
+   "wikidata": "Q910379",
+   "relation": "group",
+   "why": "Leonardo S.p.A., owner of PZL-Świdnik: official site of the Wikidata item Q910379 is leonardo.com"
+  },
+  {
+   "nip": "7010035475",
+   "wikidata": "Q17489012",
+   "relation": "group",
+   "why": "Stock Spirits Group: official site of the Wikidata item Q17489012 is stockspirits.com"
+  },
+  {
+   "nip": "5810004587",
+   "wikidata": "Q689404",
+   "relation": "group",
+   "why": "Mayr-Melnhof group (MM Kwidzyn): official site of the Wikidata item Q689404 is mayr-melnhof.com"
+  },
+  {
+   "nip": "5530101361",
+   "wikidata": "Q2651327",
+   "relation": "group",
+   "why": "ALPLA group: official site of the Wikidata item Q2651327 is alpla.com"
+  },
+  {
+   "nip": "6312199397",
+   "wikidata": "Q3391735",
+   "relation": "group",
+   "why": "Plastic Omnium, now OPmobility: official site of the Wikidata item Q3391735 is opmobility.com"
+  },
+  {
+   "nip": "5811792285",
+   "wikidata": "Q2171646",
+   "relation": "group",
+   "why": "Jabil: official site of the Wikidata item Q2171646 is jabil.com"
+  },
+  {
+   "nip": "5272523022",
+   "wikidata": "Q733958",
+   "relation": "group",
+   "why": "TCL Technology: official site of the Wikidata item Q733958 is tcl.com"
+  },
+  {
+   "nip": "7880008829",
+   "wikidata": "Q44092",
+   "relation": "group",
+   "why": "Aesculap (B. Braun group): official site of the Wikidata item Q44092 is aesculap.de"
+  },
+  {
+   "nip": "5272707130",
+   "wikidata": "Q2336380",
+   "relation": "group",
+   "why": "Signify N.V. (Signify Poland): official site of the Wikidata item Q2336380 is signify.com"
+  },
+  {
+   "nip": "7920003093",
+   "wikidata": "Q180106",
+   "relation": "group",
+   "why": "O-I Glass (Owens-Illinois), O-I Poland: official site of the Wikidata item Q180106 is o-i.com"
+  },
+  {
+   "nip": "9290006902",
+   "wikidata": "Q787714",
+   "relation": "group",
+   "why": "PGE group; PGE Zielona Góra: official site of the Wikidata item Q787714 is pgesa.pl"
+  },
+  {
+   "nip": "7010438799",
+   "wikidata": "Q787714",
+   "relation": "group",
+   "why": "PGE group; PGE Gryfino Dolna Odra: official site of the Wikidata item Q787714 is pgesa.pl"
+  },
+  {
+   "nip": "8120005470",
+   "wikidata": "Q1341068",
+   "relation": "group",
+   "why": "Enea S.A. (Enea Wytwarzanie is an Enea group company; robots.txt of its own site keeps us out): official site of the Wikidata item Q1341068 is enea.pl"
+  },
+  {
+   "nip": "1181452946",
+   "wikidata": "Q114809284",
+   "relation": "own",
+   "why": "Inter Cars (the company's own site answers with bot protection): official site of the Wikidata item Q114809284 is intercars.com.pl"
+  },
+  {
+   "nip": "5261168528",
+   "wikidata": "Q5513579",
+   "relation": "group",
+   "why": "GKN Automotive: official site of the Wikidata item Q5513579 is gknautomotive.com"
+  },
+  {
+   "nip": "7752364866",
+   "wikidata": "Q107530770",
+   "relation": "group",
+   "why": "Hitachi Energy, owner of the transformer plant in Żychlin: official site of the Wikidata item Q107530770 is hitachienergy.com"
+  },
+  {
+   "nip": "6390003994",
+   "wikidata": "Q7813461",
+   "relation": "group",
+   "why": "Tokai Carbon, owner of Tokai COBEX: official site of the Wikidata item Q7813461 is tokaicarbon.co.jp"
+  },
+  {
+   "nip": "8652067187",
+   "wikidata": "Q1430333",
+   "relation": "group",
+   "why": "Thöni group: official site of the Wikidata item Q1430333 is thoeni.com"
+  },
+  {
+   "nip": "5272980340",
+   "wikidata": "Q1507041",
+   "relation": "group",
+   "why": "Nordkalk: official site of the Wikidata item Q1507041 is nordkalk.com"
+  },
+  {
+   "nip": "7820032965",
+   "wikidata": "Q156578",
+   "relation": "group",
+   "why": "Volkswagen Group (the logo on the plant's own site is white on a transparent background and cannot be shown): official site of the Wikidata item Q156578 is volkswagenag.com"
+  },
+  {
+   "nip": "5260309174",
+   "wikidata": "Q758603",
+   "relation": "group",
+   "why": "Auchan Retail: official site of the Wikidata item Q758603 is auchan-retail.com"
+  },
+  {
+   "nip": "6340130489",
+   "wikidata": "Q162257",
+   "relation": "group",
+   "why": "Komatsu, owner of Joy Global: official site of the Wikidata item Q162257 is komatsu.jp"
+  },
+  {
+   "nip": "6751256430",
+   "wikidata": "Q1849609",
+   "relation": "group",
+   "why": "Royal Canin: official site of the Wikidata item Q1849609 is royalcanin.com"
+  },
+  {
+   "nip": "6832051821",
+   "wikidata": "Q1849609",
+   "relation": "group",
+   "why": "Royal Canin: official site of the Wikidata item Q1849609 is royalcanin.com"
+  },
+  {
+   "nip": "7282408140",
+   "wikidata": "Q5842736",
+   "relation": "group",
+   "why": "Corning Incorporated: official site of the Wikidata item Q5842736 is corning.com"
+  },
+  {
+   "nip": "5860005844",
+   "wikidata": "Q1159510",
+   "relation": "group",
+   "why": "Danfoss: official site of the Wikidata item Q1159510 is danfoss.com"
+  },
+  {
+   "nip": "7790041993",
+   "wikidata": "Q944414",
+   "relation": "group",
+   "why": "McCain Foods: official site of the Wikidata item Q944414 is mccain.com"
+  },
+  {
+   "nip": "5260206623",
+   "wikidata": "Q1272125",
+   "relation": "group",
+   "why": "Dürr AG: official site of the Wikidata item Q1272125 is durr-group.com"
+  },
+  {
+   "nip": "9492262904",
+   "wikidata": "Q136119",
+   "relation": "group",
+   "why": "ZF Friedrichshafen: official site of the Wikidata item Q136119 is zf.com"
+  },
+  {
+   "nip": "6521298123",
+   "wikidata": "Q136119",
+   "relation": "group",
+   "why": "ZF Friedrichshafen: official site of the Wikidata item Q136119 is zf.com"
+  },
+  {
+   "nip": "5272349110",
+   "wikidata": "Q1886126",
+   "relation": "group",
+   "why": "Safran: official site of the Wikidata item Q1886126 is safran-group.com"
+  },
+  {
+   "nip": "5420201908",
+   "wikidata": "Q1341068",
+   "relation": "group",
+   "why": "Enea S.A.; Enea Ciepło is an Enea group company: official site of the Wikidata item Q1341068 is enea.pl"
+  },
+  {
+   "nip": "6971862316",
+   "wikidata": "Q1341068",
+   "relation": "group",
+   "why": "Enea S.A.; Enea Serwis is an Enea group company: official site of the Wikidata item Q1341068 is enea.pl"
+  },
+  {
+   "nip": "8660001429",
+   "wikidata": "Q1341068",
+   "relation": "group",
+   "why": "Enea S.A.; Enea Elektrownia Połaniec is an Enea group company: official site of the Wikidata item Q1341068 is enea.pl"
+  },
+  {
+   "nip": "8790170662",
+   "wikidata": "Q787714",
+   "relation": "group",
+   "why": "PGE group; PGE Toruń: official site of the Wikidata item Q787714 is pgesa.pl"
+  },
+  {
+   "nip": "6842540071",
+   "wikidata": "Q358594",
+   "relation": "group",
+   "why": "Collins Aerospace, owner of Goodrich Aerospace: official site of the Wikidata item Q358594 is collinsaerospace.com"
+  },
+  {
+   "nip": "7752656333",
+   "wikidata": "Q7562151",
+   "relation": "group",
+   "why": "Sonoco: official site of the Wikidata item Q7562151 is sonoco.com"
+  },
+  {
+   "nip": "5252663116",
+   "wikidata": "Q136570",
+   "relation": "group",
+   "why": "Zalando: official site of the Wikidata item Q136570 is zalando.de"
+  },
+  {
+   "nip": "6340128908",
+   "wikidata": "Q25894686",
+   "relation": "group",
+   "why": "Kelvion: official site of the Wikidata item Q25894686 is kelvion.com"
+  },
+  {
+   "nip": "7781008163",
+   "wikidata": "Q126973997",
+   "relation": "group",
+   "why": "Kalmar: official site of the Wikidata item Q126973997 is kalmarglobal.com"
+  },
+  {
+   "nip": "8171720432",
+   "wikidata": "Q7240",
+   "relation": "group",
+   "why": "Lockheed Martin (Sikorsky), owner of PZL Mielec: official site of the Wikidata item Q7240 is lockheedmartin.com"
+  },
+  {
+   "nip": "6761336952",
+   "site": "https://www.krakowairport.pl/",
+   "relation": "own",
+   "why": "the company's own site www.krakowairport.pl; the pipeline checks that it shows the NIP or KRS number"
+  },
+  {
+   "nip": "5213207147",
+   "site": "https://www.velvetcare.com/",
+   "relation": "own",
+   "why": "the company's own site www.velvetcare.com; the pipeline checks that it shows the NIP or KRS number"
+  },
+  {
+   "nip": "8670003016",
+   "site": "https://www.dezamet.com.pl/",
+   "relation": "own",
+   "why": "the company's own site www.dezamet.com.pl; the pipeline checks that it shows the NIP or KRS number"
+  },
+  {
+   "nip": "7311821205",
+   "site": "https://www.aflofarm.com.pl/",
+   "relation": "own",
+   "why": "the company's own site www.aflofarm.com.pl; the pipeline checks that it shows the NIP or KRS number"
+  },
+  {
+   "nip": "5261306893",
+   "site": "https://www.deheus.pl/",
+   "relation": "own",
+   "why": "the company's own site www.deheus.pl; the pipeline checks that it shows the NIP or KRS number"
+  },
+  {
+   "nip": "1250600204",
+   "site": "https://www.umo.pl/",
+   "relation": "own",
+   "why": "the company's own site www.umo.pl; the pipeline checks that it shows the NIP or KRS number"
+  },
+  {
+   "nip": "5922279645",
+   "site": "https://www.dekpol.pl/",
+   "relation": "own",
+   "why": "the company's own site www.dekpol.pl; the pipeline checks that it shows the NIP or KRS number"
+  }
+ ],
+ "rejections": [
+  {
+   "nip": "5262168387",
+   "code": "site_unverified",
+   "reason": "wbgroup.pl is the site of the WB Group; it does not show the NIP or KRS of WB Electronics S.A. and the group's Wikidata item has no logo",
+   "reason_pl": "wbgroup.pl to strona Grupy WB; nie pokazuje NIP ani KRS spółki WB Electronics S.A., a element grupy w Wikidata nie ma logo"
+  },
+  {
+   "nip": "9570918685",
+   "code": "site_unverified",
+   "reason": "wbgroup.pl is the site of the WB Group, not of AREX; it does not show AREX's NIP or KRS and the group's Wikidata item has no logo",
+   "reason_pl": "wbgroup.pl to strona Grupy WB, nie spółki AREX; nie pokazuje jej NIP ani KRS, a element grupy w Wikidata nie ma logo"
+  },
+  {
+   "nip": "5482730135",
+   "code": "site_unverified",
+   "reason": "uav.com.pl does not show the NIP or KRS of MSP Inntech and no Wikidata item with a logo exists for the company or its group",
+   "reason_pl": "uav.com.pl nie pokazuje NIP ani KRS spółki MSP Inntech, a dla spółki i jej grupy nie ma elementu Wikidata z logo"
+  },
+  {
+   "nip": "6761733647",
+   "code": "site_unverified",
+   "reason": "graphicpkg.com is the group site and does not show the NIP or KRS of GPI Kraków; the group's Wikidata item (Graphic Packaging) has no logo",
+   "reason_pl": "graphicpkg.com to strona grupy i nie pokazuje NIP ani KRS spółki GPI Kraków; element grupy w Wikidata (Graphic Packaging) nie ma logo"
+  },
+  {
+   "nip": "8641145251",
+   "code": "site_unverified",
+   "reason": "grupapbi.eu is a group site and does not show the NIP or KRS of Kopalnie Dolomitu S.A.; no Wikidata item with a logo exists for the company or its group",
+   "reason_pl": "grupapbi.eu to strona grupy i nie pokazuje NIP ani KRS spółki Kopalnie Dolomitu S.A.; dla spółki i jej grupy nie ma elementu Wikidata z logo"
+  },
+  {
+   "nip": "5262851977",
+   "code": "photo",
+   "reason": "Logo_MAN.jpg on Commons is a photograph of the emblem on a grey ground and cannot be read in the 56×28 px frame of the panel",
+   "reason_pl": "Logo_MAN.jpg w Commons to zdjęcie emblematu na szarym tle, nieczytelne w polu 56×28 px panelu"
+  },
+  {
+   "nip": "5260200514",
+   "code": "too_small",
+   "reason": "the Commons file has wide clear space around a small mark, so the mark is too small to read in the 56×28 px frame of the panel",
+   "reason_pl": "plik z Commons ma szeroki margines wokół małego znaku, więc w polu 56×28 px panelu znak jest za mały do odczytania"
+  },
+  {
+   "nip": "7580000692",
+   "code": "too_small",
+   "reason": "the Commons file has wide clear space around a small mark, so the mark is too small to read in the 56×28 px frame of the panel",
+   "reason_pl": "plik z Commons ma szeroki margines wokół małego znaku, więc w polu 56×28 px panelu znak jest za mały do odczytania"
+  },
+  {
+   "nip": "5261060765",
+   "code": "near_white",
+   "reason": "the colour logo on the company's site has a white wordmark, so on the light panel only its small mark shows",
+   "reason_pl": "kolorowe logo ze strony firmy ma biały napis, więc na jasnym panelu widać tylko jego mały znak"
+  },
+  {
+   "nip": "7181010016",
+   "code": "near_white",
+   "reason": "the logo on the company's site is light grey and almost invisible in the 56×28 px frame of the panel",
+   "reason_pl": "logo ze strony firmy jest jasnoszare i w polu 56×28 px panelu prawie niewidoczne"
+  },
+  {
+   "nip": "5710002726",
+   "code": "near_white",
+   "reason": "the logo on the company's site has a white wordmark, so on the light panel only its small emblem shows",
+   "reason_pl": "logo ze strony firmy ma biały napis, więc na jasnym panelu widać tylko jego mały znak"
+  },
+  {
+   "nip": "6961001802",
+   "code": "photo",
+   "reason": "the image on the company's site is a product photograph of a ketchup bottle, not the company's mark",
+   "reason_pl": "obraz ze strony firmy to zdjęcie produktu, butelki keczupu, a nie znak firmy"
+  }
+ ]
+}

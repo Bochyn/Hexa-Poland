@@ -1,0 +1,24 @@
+.road-panel { font-size: 13px; }
+.road-panel .road-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; padding: 4px 0; border-bottom: 1px dashed var(--line); }
+.road-panel .road-label { flex: 0 0 auto; color: var(--text-muted); }
+.road-panel .road-value { flex: 0 1 auto; margin-left: auto; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.road-panel span.road-value { font-weight: 400; }
+
+.road-panel .road-value.road-wide { flex: 1 1 100%; margin-left: 0; text-align: left; font-weight: 400; }
+.road-panel b.road-wide .road-note { display: block; margin-top: 2px; }
+.road-panel h4 {
+  margin: 14px 0 6px; font-family: var(--serif); font-weight: normal; font-size: 12px; letter-spacing: .18em;
+  text-transform: uppercase; color: var(--accent-strong); display: flex; align-items: center; gap: 8px;
+}
+.road-panel h4::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--line-strong), transparent); }
+.road-panel .road-note { margin-top: 4px; font-size: 12px; color: var(--text-muted); }
+.road-panel .road-row .road-note { display: inline; margin: 0; }
+.road-panel .road-more { display: inline; }
+.road-panel .road-more summary { display: inline; cursor: pointer; color: var(--accent-strong); }
+.road-panel .road-more summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.road-panel .road-more[open] summary { display: block; margin-bottom: 2px; }
+
+.road-panel .road-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.road-panel .road-plate { padding: 1px 8px; border-radius: 4px; background: var(--danger); color: var(--on-accent); border: 1px solid var(--white); font-weight: 700; font-size: 15px; }
+.road-panel .road-plate-national, .road-panel .road-plate-regional, .road-panel .road-plate-rail { background: var(--white); color: var(--navy); border-color: var(--slate); font-size: 13px; }
+.road-panel .road-class { color: var(--text-muted); }

@@ -1,28 +1,9 @@
-// Off-screen rendering of a full map frame (for share images, OG cards, downloads).
-// It never touches main.js's on-screen cache: the static layer is drawn fresh, straight into the target canvas,
-// through a temporary camera sized to that canvas.
 import { Camera } from "../camera.js";
 import { drawStatic, drawOverlay } from "./map.js";
-import { drawBanners } from "./banners.js";
+import { drawBanners, stillBanners } from "./banners.js";
 import { drawHighlight, drawOverlays } from "./overlays.js";
+import { NAVY, WHITE, RED, rgba } from "../palette.js";
 
-/**
- * Render the map as seen by `cam` into `target` (a canvas, OffscreenCanvas or its 2D context).
- *
- * opts:
- *   banners = true    city banners on top
- *   overlay = true    selection / hover highlights (hover is left out)
- *   dpr = 1           device pixels per css px in the target; the frame is laid out at width/dpr × height/dpr
- *   fit = "contain"   how the target relates to the live view: "contain" shows at least everything `cam` shows,
- *                     "cover" fills the target with the middle of the view, "same" keeps cam.scale as is
- *   scale, x, y       explicit camera (km per css px scale and centre), overriding `fit`
- *   overlays = []     registered overlays (app.registerOverlay) to include, e.g. those marked {snapshot: true}
- *   staticLayers = [] registered static layers (app.registerStaticLayer) to draw inside the static map, e.g.
- *                     app.staticLayers().filter((l) => l.snapshot !== false); they see o.snapshot = true
- *   app               passed to the overlays' draw(ctx, cam, app) and the layers' o.app; its data also feeds the
- *                     highlight rings
- * Returns the temporary camera and the banner hit boxes (in target css px).
- */
 export function renderToCanvas(target, cam, w, state, nation, opts = {}) {
   const { banners = true, overlay = true, dpr = 1, fit = "contain" } = opts;
   const ctx = typeof target.getContext === "function" ? target.getContext("2d") : target;
@@ -65,9 +46,90 @@ export function renderToCanvas(target, cam, w, state, nation, opts = {}) {
   let hits = [];
   if (banners) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    hits = drawBanners(ctx, tmp, w, state, nation?.yields ?? [], nation ?? state.nation);
+    hits = drawBanners(ctx, tmp, w, stillBanners(state, cssW), nation?.yields ?? [], nation ?? state.nation);
   }
   if (overlays.length) drawOverlays(ctx, tmp, overlays, app, { dpr, zMin: 100 });
   ctx.restore();
   return { cam: tmp, hits };
+}
+
+export function powiatCells(raw, powiatId) {
+  const out = [];
+  const { county, counties } = raw || {};
+  if (!county || !counties) return out;
+  const id = String(powiatId);
+  for (let i = 0; i < county.length; i++) {
+    const c = county[i];
+    if (c >= 0 && counties[c]?.powiat === id) out.push(i);
+  }
+  return out;
+}
+
+export function renderCellsFrame(target, w, nation, cells, opts = {}) {
+  const ctx = typeof target.getContext === "function" ? target.getContext("2d") : target;
+  const W = ctx.canvas.width, H = ctx.canvas.height;
+  const g = w.grid;
+  const set = new Set(cells);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const i of cells) {
+    const x = g.cx(i), y = g.cy(i);
+    x0 = Math.min(x0, x - g.R); x1 = Math.max(x1, x + g.R);
+    y0 = Math.min(y0, y - g.R); y1 = Math.max(y1, y + g.R);
+  }
+  if (!cells.length) { x0 = x1 = w.raw.width / 2; y0 = y1 = w.raw.height / 2; }
+  const minSpan = opts.minSpan ?? 120, pad = opts.pad ?? 1.6;
+  const vw = Math.max((x1 - x0) * pad, minSpan), vh = Math.max((y1 - y0) * pad, (minSpan * H) / W);
+  const s = Math.min(W / vw, H / vh);
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+
+  const cam = new Camera(w.raw.width, w.raw.height);
+  cam.resize(W, H);
+  const state = { ...(opts.state || {}), lens: null, showResources: false, resourceFilter: null, selectedCity: null, selectedState: null, selectedCell: null, highlight: null, hoverCell: -1 };
+  const res = renderToCanvas(ctx, cam, w, state, nation, { banners: false, overlay: false, dpr: 1, scale: s, x: cx, y: cy, app: opts.app });
+
+  ctx.save();
+  ctx.setTransform(s, 0, 0, s, W / 2 - cx * s, H / 2 - cy * s);
+  const corner = (i, k) => [g.cx(i) + g.corners[k][0], g.cy(i) + g.corners[k][1]];
+  ctx.beginPath();
+  for (const i of cells) {
+    for (let k = 0; k < 6; k++) { const [px, py] = corner(i, k); ctx[k ? "lineTo" : "moveTo"](px, py); }
+    ctx.closePath();
+  }
+  ctx.fillStyle = rgba(WHITE, 0.16);
+  ctx.fill();
+  const county = w.raw.county;
+  const edges = (pick) => {
+    ctx.beginPath();
+    for (const i of cells) {
+      for (let d = 0; d < 6; d++) {
+        const j = g.neighbour(i, d);
+        if (!pick(i, j)) continue;
+        const [ax, ay] = corner(i, d), [bx, by] = corner(i, (d + 1) % 6);
+        ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
+      }
+    }
+  };
+  ctx.lineJoin = ctx.lineCap = "round";
+  edges((i, j) => j >= 0 && set.has(j) && j > i && county[j] !== county[i]);
+  ctx.strokeStyle = rgba(WHITE, 0.5);
+  ctx.lineWidth = 1.2 / s;
+  ctx.stroke();
+  edges((i, j) => j < 0 || !set.has(j));
+  ctx.strokeStyle = rgba(WHITE, 0.9);
+  ctx.lineWidth = 7.5 / s;
+  ctx.stroke();
+  ctx.strokeStyle = RED;
+  ctx.lineWidth = 4 / s;
+  ctx.stroke();
+  const mk = opts.marker;
+  if (mk && mk.cell != null && mk.cell >= 0) {
+    const mx = g.cx(mk.cell), my = g.cy(mk.cell);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const px = W / 2 + (mx - cx) * s, py = H / 2 + (my - cy) * s;
+    ctx.beginPath(); ctx.arc(px, py, 11, 0, Math.PI * 2); ctx.fillStyle = NAVY; ctx.fill();
+    ctx.beginPath(); ctx.arc(px, py, 8.5, 0, Math.PI * 2); ctx.fillStyle = WHITE; ctx.fill();
+    ctx.beginPath(); ctx.arc(px, py, 4.2, 0, Math.PI * 2); ctx.fillStyle = RED; ctx.fill();
+  }
+  ctx.restore();
+  return { cam: res.cam, scale: s, x: cx, y: cy };
 }

@@ -5,7 +5,11 @@ __pycache__/
 *.pyc
 *.part
 .DS_Store
-.claude/
 out/
 dist/
-usaciv.zip
+.env*
+*.pem
+*.key
+node_modules/
+.idea/
+.vscode/

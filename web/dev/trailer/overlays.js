@@ -1,6 +1,3 @@
-// Trailer overlays, drawn in output pixels (1920×1080) on top of the rendered map: title and end cards, captions,
-// chips, the lens legend, the City View panel and the moving caravans on trade routes. Canvas 2D only, using the
-// app's own icon and citizen painters.
 import { drawIcon, hasIcon } from "../../js/icons.js";
 import { drawCitizen } from "../../js/render/art/people.js";
 
@@ -8,13 +5,11 @@ export const SERIF = '"Palatino Linotype", Palatino, "Book Antiqua", Georgia, se
 export const SANS = '-apple-system, "Helvetica Neue", "Segoe UI", system-ui, sans-serif';
 const GOLD = "#c9a45c", GOLD_HI = "#ecd08e", INK = "#efe4c6", INK_DIM = "#b9ab88";
 
-// --- timing helpers -----------------------------------------------------------------------------------------------
 export const clamp01 = (t) => Math.max(0, Math.min(1, t));
 export const smooth = (t) => { t = clamp01(t); return t * t * (3 - 2 * t); };
 export const easeInOut = (t) => { t = clamp01(t); return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2; };
 export const easeOut = (t) => { t = clamp01(t); return 1 - (1 - t) ** 3; };
 export const lerp = (a, b, t) => a + (b - a) * t;
-/** 0 before `a`, eased up to 1 over `fin` s, held, eased down to 0 over `fout` s ending at `b`. */
 export function win(t, a, b, fin = 0.35, fout = 0.35) {
   if (t < a || t > b) return 0;
   return Math.min(fin > 0 ? smooth((t - a) / fin) : 1, fout > 0 ? smooth((b - t) / fout) : 1);
@@ -24,7 +19,6 @@ function spacing(ctx, px) {
   if ("letterSpacing" in ctx) ctx.letterSpacing = `${px}px`;
 }
 
-// --- frame treatments ---------------------------------------------------------------------------------------------
 export function vignette(ctx, W, H, k = 0.55) {
   if (k <= 0) return;
   const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 1.05);
@@ -40,7 +34,6 @@ export function darken(ctx, W, H, a) {
   ctx.fillRect(0, 0, W, H);
 }
 
-/** A horizontal band of shade behind captions: transparent at the top edge, `a` at the bottom. */
 function bottomShade(ctx, W, H, h, a) {
   const g = ctx.createLinearGradient(0, H - h, 0, H);
   g.addColorStop(0, "rgba(5,9,15,0)");
@@ -50,30 +43,51 @@ function bottomShade(ctx, W, H, h, a) {
   ctx.fillRect(0, H - h, W, h);
 }
 
-// A small gold star emblem, as on the app's share images.
-function star(ctx, cx, cy, R, r, fill) {
+function topShade(ctx, W, h, a) {
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, `rgba(5,9,15,${a})`);
+  g.addColorStop(0.45, `rgba(5,9,15,${a * 0.75})`);
+  g.addColorStop(1, "rgba(5,9,15,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, h);
+}
+
+let blurBuf = null;
+export function blurBehind(ctx, W, H, px, k = 1) {
+  if (k <= 0) return;
+  if (!blurBuf || blurBuf.width !== W || blurBuf.height !== H) { blurBuf = document.createElement("canvas"); blurBuf.width = W; blurBuf.height = H; }
+  const b = blurBuf.getContext("2d");
+  b.setTransform(1, 0, 0, 1, 0, 0);
+  b.globalAlpha = 1;
+  b.clearRect(0, 0, W, H);
+  b.drawImage(ctx.canvas, 0, 0, W, H);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = k;
+  ctx.filter = `blur(${px}px)`;
+  ctx.drawImage(blurBuf, -3 * px, -3 * px, W + 6 * px, H + 6 * px);
+  ctx.restore();
+}
+
+function hexPath(ctx, x, y, r) {
   ctx.beginPath();
-  for (let k = 0; k < 10; k++) {
-    const a = -Math.PI / 2 + (k * Math.PI) / 5;
-    const rr = k % 2 ? r : R;
-    ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+  for (let k = 0; k < 6; k++) {
+    const a = -Math.PI / 2 + (k * Math.PI) / 3;
+    ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
   }
   ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
 }
 
 function emblem(ctx, x, y, r) {
-  ctx.beginPath(); ctx.arc(x, y, r + 3, 0, Math.PI * 2); ctx.fillStyle = "#120d06"; ctx.fill();
-  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+  hexPath(ctx, x, y, r + 4); ctx.fillStyle = "#120d06"; ctx.fill();
+  hexPath(ctx, x, y, r);
   const g = ctx.createLinearGradient(x, y - r, x, y + r);
   g.addColorStop(0, "#f1d690"); g.addColorStop(1, "#9c7633");
   ctx.fillStyle = g; ctx.fill();
-  ctx.beginPath(); ctx.arc(x, y, r * 0.84, 0, Math.PI * 2); ctx.fillStyle = "#2a4d8f"; ctx.fill();
-  star(ctx, x, y + r * 0.04, r * 0.5, r * 0.21, "#f8f0d8");
+  hexPath(ctx, x, y, r * 0.8); ctx.fillStyle = "#1f3a52"; ctx.fill();
+  hexPath(ctx, x, y, r * 0.42); ctx.fillStyle = "#f8f0d8"; ctx.fill();
 }
 
-// An ornamental rule: line – diamond – line.
 function ornament(ctx, cx, y, half, alpha = 1) {
   ctx.save();
   ctx.globalAlpha *= alpha;
@@ -91,18 +105,16 @@ function ornament(ctx, cx, y, half, alpha = 1) {
   ctx.restore();
 }
 
-/** Gold, engraved serif text (centred at x). */
-function goldText(ctx, text, x, y, px, { track = 0.12, align = "center", weight = "bold" } = {}) {
+function goldText(ctx, text, x, y, px, { track = 0.12, align = "center", weight = "bold", maxW } = {}) {
   ctx.save();
   ctx.font = `${weight} ${px}px ${SERIF}`;
   spacing(ctx, px * track);
   ctx.textAlign = align;
   ctx.textBaseline = "alphabetic";
-  // drop shadow
   ctx.fillStyle = "rgba(0,0,0,.75)";
   ctx.shadowColor = "rgba(0,0,0,.8)";
   ctx.shadowBlur = px * 0.25;
-  ctx.fillText(text, x, y + px * 0.04);
+  ctx.fillText(text, x, y + px * 0.04, maxW);
   ctx.shadowBlur = 0;
   ctx.shadowColor = "transparent";
   const g = ctx.createLinearGradient(0, y - px * 0.8, 0, y + px * 0.1);
@@ -111,14 +123,14 @@ function goldText(ctx, text, x, y, px, { track = 0.12, align = "center", weight 
   g.addColorStop(0.55, "#c9a45c");
   g.addColorStop(1, "#8f6a2c");
   ctx.fillStyle = g;
-  ctx.fillText(text, x, y);
+  ctx.fillText(text, x, y, maxW);
   ctx.lineWidth = Math.max(1, px / 60);
   ctx.strokeStyle = "rgba(60,40,10,.55)";
-  ctx.strokeText(text, x, y);
+  ctx.strokeText(text, x, y, maxW);
   ctx.restore();
 }
 
-function plainText(ctx, text, x, y, font, color, { align = "center", track = 0, shadow = true } = {}) {
+function plainText(ctx, text, x, y, font, color, { align = "center", track = 0, shadow = true, maxW } = {}) {
   ctx.save();
   ctx.font = font;
   spacing(ctx, track);
@@ -130,13 +142,10 @@ function plainText(ctx, text, x, y, font, color, { align = "center", track = 0, 
     ctx.shadowOffsetY = 2;
   }
   ctx.fillStyle = color;
-  ctx.fillText(text, x, y);
+  ctx.fillText(text, x, y, maxW);
   ctx.restore();
 }
 
-// --- title and end cards ------------------------------------------------------------------------------------------
-
-/** k: 0..1 reveal progress (the title's tracking eases in). */
 export function titleCard(ctx, W, H, cfg, alpha, k = 1) {
   if (alpha <= 0) return;
   ctx.save();
@@ -168,30 +177,67 @@ export function endCard(ctx, W, H, cfg, lines, alpha, k = 1) {
   ctx.restore();
 }
 
-// --- captions -----------------------------------------------------------------------------------------------------
+function titleLayout(ctx, text, maxW, wrap) {
+  const track = 78 * 0.03;
+  if (!wrap) return { px: fitPx(ctx, text, 78, "bold", SERIF, track, maxW, 40), lines: [text] };
+  const one = fitPx(ctx, text, 78, "bold", SERIF, track, maxW, 56);
+  const width = (t, px) => { ctx.save(); ctx.font = `bold ${px}px ${SERIF}`; spacing(ctx, track * (px / 78)); const w = ctx.measureText(t).width; ctx.restore(); return w; };
+  if (width(text, one) <= maxW) return { px: one, lines: [text] };
+  for (let px = 66; px >= 44; px -= 2) {
+    const lines = [];
+    let cur = "";
+    for (const word of text.split(" ")) {
+      if (cur && width(`${cur} ${word}`, px) > maxW) { lines.push(cur); cur = word; } else cur = cur ? `${cur} ${word}` : word;
+    }
+    lines.push(cur);
+    if (lines.length <= 2) return { px, lines };
+  }
+  return { px: 44, lines: [text] };
+}
+const LINE = 70;
 
-/**
- * Lower-left caption: {kicker (small caps, gold), title (big serif), sub (sans), source (small)}. `p` is the reveal
- * progress used to slide it up.
- */
-export function caption(ctx, W, H, c, alpha, p = 1) {
+export function captionHeight(ctx, c, maxW, wrap = true) {
+  const lines = c.title ? titleLayout(ctx, c.title, maxW, wrap).lines.length : 0;
+  return (c.source ? 58 : 0) + (c.sub ? 70 : 0) + (lines ? 92 + LINE * (lines - 1) : 0) + 60;
+}
+
+export function caption(ctx, W, H, c, alpha, p = 1, maxW = W - 192, spot = null) {
   if (alpha <= 0) return;
   ctx.save();
   ctx.globalAlpha = alpha;
-  bottomShade(ctx, W, H, 420, 0.9);
   const x = 96;
-  let y = H - 92 + (1 - easeOut(p)) * 30;
+  if (spot) maxW = spot.w;
+  const tl = c.title ? titleLayout(ctx, c.title, maxW, !!spot) : null;
+  const slide = (1 - easeOut(p)) * 30;
+  let y = H - 92 + slide;
+  if (spot && spot.side === "mid") {
+    const h = captionHeight(ctx, c, maxW);
+    ctx.save();
+    ctx.fillStyle = ctx.shadowColor = "rgba(5,9,15,.62)";
+    ctx.shadowBlur = 70;
+    ctx.fillRect(spot.x - 20, spot.y + 10, spot.w + 40, h - 30);
+    ctx.restore();
+    ctx.translate(spot.x - x, spot.y - (H - 92 - h + 60 - 30) - slide);
+  } else if (spot && spot.side === "top") {
+    const h = captionHeight(ctx, c, maxW);
+    topShade(ctx, W, spot.y + h + 60, 0.9);
+    ctx.translate(spot.x - x, spot.y - (H - 92 - h + 60 - 30) - slide);
+  } else {
+    bottomShade(ctx, W, H, 420, 0.9);
+    if (spot) ctx.translate(spot.x - x, 0);
+  }
   if (c.source) {
-    plainText(ctx, c.source, x, y, `500 30px ${SANS}`, "#cfc29f", { align: "left", track: 0.5 });
+    plainText(ctx, c.source, x, y, `500 ${fitPx(ctx, c.source, 30, 500, SANS, 0.5, maxW, 20)}px ${SANS}`, "#cfc29f", { align: "left", track: 0.5, maxW });
     y -= 58;
   }
   if (c.sub) {
-    plainText(ctx, c.sub, x, y, `600 42px ${SANS}`, INK, { align: "left" });
+    plainText(ctx, c.sub, x, y, `600 ${fitPx(ctx, c.sub, 42, 600, SANS, 0, maxW, 26)}px ${SANS}`, INK, { align: "left", maxW });
     y -= 70;
   }
-  if (c.title) {
-    goldText(ctx, c.title, x, y, 78, { align: "left", track: 0.03 });
-    y -= 92;
+  if (tl) {
+    const last = y;
+    tl.lines.forEach((line, i) => goldText(ctx, line, x, last - (tl.lines.length - 1 - i) * LINE, tl.px, { align: "left", track: 0.03, maxW }));
+    y -= 92 + LINE * (tl.lines.length - 1);
   }
   if (c.kicker) {
     ctx.fillStyle = GOLD;
@@ -201,7 +247,18 @@ export function caption(ctx, W, H, c, alpha, p = 1) {
   ctx.restore();
 }
 
-/** A pill chip with an icon medallion: {icon, label, sub}. Returns its height. (x, y) = top-left. */
+function fitPx(ctx, text, px, weight, family, track, maxW, min) {
+  ctx.save();
+  let size = px;
+  for (; size > min; size -= 2) {
+    ctx.font = `${weight} ${size}px ${family}`;
+    spacing(ctx, track * (size / px));
+    if (ctx.measureText(text).width <= maxW) break;
+  }
+  ctx.restore();
+  return size;
+}
+
 export function chip(ctx, x, y, c, alpha, { size = 1 } = {}) {
   if (alpha <= 0) return 0;
   ctx.save();
@@ -246,11 +303,6 @@ export function chip(ctx, x, y, c, alpha, { size = 1 } = {}) {
   return h;
 }
 
-/**
- * The lens legend, top-right: name + unit + a colour ramp with its end values. During a change from A to B (k 0..1)
- * the box stays put, the ramp crossfades and the text never overlaps: A's text slides up and out over the first
- * half, B's rises in over the second.
- */
 export function lensLegend(ctx, W, H, A, alpha, B = null, k = 0) {
   if (alpha <= 0) return;
   ctx.save();
@@ -314,7 +366,6 @@ export function lensLegend(ctx, W, H, A, alpha, B = null, k = 0) {
   ctx.restore();
 }
 
-/** A gold ring that pulses around a point on the map (to point at the city a caption names). */
 export function pulseRing(ctx, x, y, r, alpha, t) {
   if (alpha <= 0) return;
   ctx.save();
@@ -332,14 +383,6 @@ export function pulseRing(ctx, x, y, r, alpha, t) {
   ctx.restore();
 }
 
-// --- City View panel ----------------------------------------------------------------------------------------------
-
-/**
- * The city "screen": a right-hand panel in the style of the app's City View dock.
- * P = {name, full, badge: {label, color, icon}, stats: [[value, label]], rows: [{label, figs: [kind…], hi: kind,
- *      ratio}], highlight (what the glowing figures are), districts: [{icon, name, line}], source}
- * slide: 0..1 (slides in from the right).
- */
 export function cityPanel(ctx, W, H, P, alpha, slide, tt) {
   if (alpha <= 0) return;
   ctx.save();
@@ -365,7 +408,6 @@ export function cityPanel(ctx, W, H, P, alpha, slide, tt) {
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
   goldText(ctx, P.name.toUpperCase(), px, cy, 64, { align: "left", track: 0.08 });
-  // badge
   if (P.badge) {
     ctx.font = `bold 26px ${SANS}`;
     spacing(ctx, 1.5);
@@ -387,7 +429,6 @@ export function cityPanel(ctx, W, H, P, alpha, slide, tt) {
   spacing(ctx, 0.3);
   ctx.fillStyle = INK_DIM;
   ctx.fillText(P.full, px, cy, pw - 88);
-  // stats row
   cy += 30;
   ctx.fillStyle = "rgba(201,164,92,.5)";
   ctx.fillRect(px, cy, pw - 88, 1.5);
@@ -407,13 +448,11 @@ export function cityPanel(ctx, W, H, P, alpha, slide, tt) {
   cy += 74;
   ctx.fillStyle = "rgba(201,164,92,.5)";
   ctx.fillRect(px, cy, pw - 88, 1.5);
-  // citizens rows: one row of figures per place, the highlighted kind glowing and the rest faded back, with the
-  // exact ratio written beside each row's name (the figures are rounded to 20).
   cy += 52;
   ctx.font = `600 24px ${SANS}`;
   spacing(ctx, 4);
   ctx.fillStyle = GOLD_HI;
-  ctx.fillText("CITIZENS · WORKFORCE", px, cy);
+  ctx.fillText(P.labels?.citizens ?? "CITIZENS", px, cy);
   if (P.highlight) {
     cy += 42;
     ctx.font = `600 30px ${SANS}`;
@@ -440,7 +479,6 @@ export function cityPanel(ctx, W, H, P, alpha, slide, tt) {
     }
     const fy = ly + 44;
     row.figs.forEach((kind, i) => {
-      // figures pop in one by one
       const a = smooth((tt - 0.35 - ri * 0.25 - i * 0.03) / 0.18);
       if (a <= 0) return;
       const fx = px + i * gap + gap / 2;
@@ -462,12 +500,11 @@ export function cityPanel(ctx, W, H, P, alpha, slide, tt) {
   cy += 40 + P.rows.length * 112 - 26;
   ctx.fillStyle = "rgba(201,164,92,.5)";
   ctx.fillRect(px, cy, pw - 88, 1.5);
-  // districts
   cy += 54;
   ctx.font = `600 24px ${SANS}`;
   spacing(ctx, 4);
   ctx.fillStyle = GOLD_HI;
-  ctx.fillText("DISTRICTS", px, cy);
+  ctx.fillText(P.labels?.districts ?? "DISTRICTS", px, cy);
   cy += 26;
   P.districts.forEach((d, i) => {
     const a = smooth((tt - 1.2 - i * 0.25) / 0.3);
@@ -486,7 +523,6 @@ export function cityPanel(ctx, W, H, P, alpha, slide, tt) {
     ctx.fillText(d.line, px + 82, dy + 62, pw - 170);
     ctx.restore();
   });
-  // source line
   ctx.font = `500 19px ${SANS}`;
   spacing(ctx, 0.5);
   ctx.fillStyle = "rgba(185,171,136,.85)";
@@ -494,8 +530,6 @@ export function cityPanel(ctx, W, H, P, alpha, slide, tt) {
   ctx.restore();
   ctx.restore();
 }
-
-// --- caravans -----------------------------------------------------------------------------------------------------
 
 function along(pts, len, t) {
   let goal = len * t;
@@ -510,10 +544,6 @@ function along(pts, len, t) {
   return [pts[0], pts[1]];
 }
 
-/**
- * Glowing goods moving along the trade routes (both directions: FAF flows are summed both ways).
- * toScreen(x, y) → output px. sec = shot time (s). reveal 0..1 grows each route from its start.
- */
 export function caravans(ctx, routes, toScreen, sec, alpha, kpx = 1) {
   if (alpha <= 0 || !routes?.length) return;
   ctx.save();
@@ -524,7 +554,7 @@ export function caravans(ctx, routes, toScreen, sec, alpha, kpx = 1) {
     const r = (rt.top ? 4.5 : 3.2) * kpx * (0.8 + 0.4 * (rt.weight ?? 0.5));
     const spacingKm = 420;
     const n = Math.max(1, Math.round(rt.len / spacingKm));
-    const speed = 300; // km per second
+    const speed = 300;
     for (let i = 0; i < n; i++) {
       for (const dir of [1, -1]) {
         let f = ((sec * speed) / rt.len + i / n + (dir < 0 ? 0.5 / n : 0)) % 1;
@@ -543,7 +573,6 @@ export function caravans(ctx, routes, toScreen, sec, alpha, kpx = 1) {
   ctx.restore();
 }
 
-/** A glowing, pulsing stroke along one route (the one a caption names). */
 export function routeGlow(ctx, rt, toScreen, sec, alpha, widthPx = 8) {
   if (alpha <= 0 || !rt?.pts) return;
   ctx.save();

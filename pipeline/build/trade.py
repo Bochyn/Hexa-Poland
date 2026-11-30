@@ -1,414 +1,408 @@
-"""Trade routes: the largest domestic freight flows between FAF zones, as caravan routes between cities.
-
-FAF5 (`faf5` interim) estimates freight between 132 zones: a metro area's part of one state, or the rest of a
-state. Here:
-
-* Alaska and Hawaii are left out (they are off the map).
-* Twin zones, the parts of one metro area split by a state line (New York-Newark in NY, NJ, CT and PA), are merged
-  into one zone, listing their FAF codes in `faf`.
-* Only flows that cross a state line count toward a route: a flow between two FAF parts in the same state (Houston to
-  the rest of Texas, or the New Jersey part of New York to the New Jersey part of Philadelphia) is left out, so a
-  route is interstate commerce only.
-* Zones that have a state in common are never a route (New York-Newark, which reaches into New Jersey, and the
-  rest of New Jersey).
-* A route needs its two zones' anchors at least MIN_KM apart, so neighbouring metros do not crowd the map.
-* The TOP_N largest by value (million current dollars) are kept.
-
-Each zone is anchored on its biggest city's banner cell (cities.json), or for a rest-of-state zone with no city
-in cities.json, the land cell nearest the middle of its counties. Each route has a `path` of neighbouring cells
-along the road links in infrastructure.json (Interstates preferred, a cross-country step where no road joins):
-FAF says where freight starts and ends, not which way it went, so the path is a drawing aid, not data.
-"""
-
 from __future__ import annotations
 
-import heapq
 import json
 import math
-from collections import defaultdict
+import re
+from collections import defaultdict, deque
 from pathlib import Path
 
+from ..core.country import WOJ
+from ..core.geo import MapProjection
 from ..core.hexgrid import HexGrid
 from ..core.paths import WEB_DATA
 from ..core.store import load_interim, load_interim_payload, write_web
+from .infrastructure import hex_walk
 
-REQUIRES = ["_world", "faf5", "census_boundaries", "cities.json", "infrastructure.json"]
+REQUIRES = ["gddkia_gpr", "eurostat_rago", "world.json", "cities.json", "infrastructure.json"]
 PRODUCES = ["trade.json"]
 
-TOP_N = 40
-MIN_KM = 250
-PARTNERS = 5
-OFF_MAP = {"02", "15"}  # Alaska, Hawaii (state FIPS)
-MODES = [("truck", "Truck"), ("rail", "Rail"), ("water", "Water"), ("air", "Air (incl. truck-air)"),
-         ("multiple", "Multiple modes and mail"), ("pipeline", "Pipeline"), ("other", "Other and unknown")]
-# Path costs per hex step: Interstate, major highway, rail-only, cross-country land, water.
-STEP_COST = {"interstate": 1.0, "major": 1.4, "rail": 1.8, "land": 4.0, "water": 10.0}
+TOP_N = 15
+MIN_KM = 100
+STEP_KM = 1.0
+SIZE_LIMIT = 300_000
 
-RULE = (f"The {TOP_N} largest domestic freight flows by value between FAF zones in different states (no state in "
-        f"common), counting only shipments that cross a state line, between zones whose anchors are at least {MIN_KM} "
-        "km apart. The parts of one metro area "
-        "split by a state line (e.g. New York-Newark in NY, NJ, CT and PA) are merged into one zone. Both directions "
-        "are summed. Values are FAF model estimates for the year, in million current dollars and thousand short tons.")
-PATH_NOTE = ("FAF gives a shipment's start and end zones, not its route: any line drawn between the two anchor "
-             "cities is a drawing aid, not the way the goods travel.")
+REGIONS = {
+    "PL21": ("MA", "Małopolskie", None), "PL22": ("SL", "Śląskie", None), "PL41": ("WP", "Wielkopolskie", None),
+    "PL42": ("ZP", "Zachodniopomorskie", None), "PL43": ("LB", "Lubuskie", None), "PL51": ("DS", "Dolnośląskie", None),
+    "PL52": ("OP", "Opolskie", None), "PL61": ("KP", "Kujawsko-pomorskie", None),
+    "PL62": ("WN", "Warmińsko-mazurskie", None), "PL63": ("PM", "Pomorskie", None), "PL71": ("LD", "Łódzkie", None),
+    "PL72": ("SK", "Świętokrzyskie", None), "PL81": ("LU", "Lubelskie", None), "PL82": ("PK", "Podkarpackie", None),
+    "PL84": ("PD", "Podlaskie", None), "PL91": ("MZ", "Warszawski stołeczny", "Warszawa"),
+    "PL92": ("MZ", "Mazowiecki regionalny", "Radom"),
+}
 
-
-# ------------------------------------------------------------------ zones
-
-
-def build_zones(faf: dict, world: dict, cities: list[dict], abbr_of: dict) -> tuple[dict, dict]:
-    """Merged zones keyed by id, and FAF code → zone id (zones off the map are absent)."""
-    grid = HexGrid(**world["grid"])
-    parts = {k: z for k, z in faf["zones"].items() if z["state_fips"] not in OFF_MAP}
-    groups = defaultdict(list)
-    for k, z in sorted(parts.items()):
-        groups[z["cfsma"] if z["cfsma"] != "99999" else f"rest-{k}"].append(k)
-
-    geoids = world["counties"]
-    state_counties = defaultdict(set)
-    for g in geoids:
-        state_counties[g[:2]].add(g)
-    metro_counties = defaultdict(set)
-    for z in parts.values():
-        if z["cfsma"] != "99999":
-            metro_counties[z["state_fips"]].update(z["counties"])
-
-    zones, zone_of = {}, {}
-    for key, codes in groups.items():
-        members = [parts[c] for c in codes]
-        rest = members[0]["cfsma"] == "99999"
-        if rest:
-            sf = members[0]["state_fips"]
-            counties = sorted(state_counties[sf] - metro_counties[sf])
-        else:
-            counties = sorted({g for z in members for g in z["counties"]})
-        zid = codes[0]
-        lead = members[0]
-        if rest:
-            name = lead["name"].replace("Remainder of ", "Rest of ")
-        else:
-            name = lead.get("delineation_title") or lead["name"]
-            if len(members) == 1 and lead.get("delineation_title"):
-                name = lead["name"]  # the CFS name for a one-state zone
-        zones[zid] = {"id": zid, "faf": codes, "name": name, "short": None,
-                      "kind": "rest_of_state" if rest else "metro",
-                      "states": sorted({abbr_of.get(z["state_fips"], z["state"]) for z in members}),
-                      "cities": [], "_counties": set(counties), "_shorts": [z["short"] for z in members]}
-        for c in codes:
-            zone_of[c] = zid
-
-    # Cities: each cities.json city joins the zone holding most of its member counties.
-    county_zone = {g: zid for zid, z in zones.items() for g in z["_counties"]}
-    for c in cities:  # population order
-        votes = defaultdict(int)
-        for g in c.get("counties") or []:
-            if g in county_zone:
-                votes[county_zone[g]] += 1
-        if votes:
-            zones[max(votes, key=lambda k: (votes[k], k))]["cities"].append(c["id"])
-
-    by_id = {c["id"]: c for c in cities}
-    owner, county = world["owner"], world["county"]
-    cells_of = defaultdict(list)
-    for i, ci in enumerate(county):
-        if ci >= 0 and owner[i] >= 0 and geoids[ci] in county_zone:
-            cells_of[county_zone[geoids[ci]]].append(i)
-    for zid, z in zones.items():
-        if z["cities"]:
-            c = by_id[z["cities"][0]]
-            z["anchor"] = {"cell": c["cell"], "x": c["x"], "y": c["y"], "city": c["id"]}
-        else:
-            cells = cells_of.get(zid) or []
-            if cells:
-                pts = [grid.center(*grid.col_row(i)) for i in cells]
-                mx, my = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
-                cell = min(cells, key=lambda i: math.dist(grid.center(*grid.col_row(i)), (mx, my)))
-                x, y = grid.center(*grid.col_row(cell))
-                z["anchor"] = {"cell": cell, "x": round(x, 1), "y": round(y, 1), "city": None}
-            else:
-                z["anchor"] = None
-        shorts = [s for s in z.pop("_shorts") if s]
-        if z["kind"] == "metro":
-            z["short"] = (by_id[z["cities"][0]]["name"] if z["cities"] else None) or (shorts[0] if shorts else None)
-        else:
-            z["short"] = z["name"]
-        z["counties"] = len(z.pop("_counties"))
-    return zones, zone_of
+TEXTS = {
+    "unit_label": {"en": "heavy vehicles per day", "pl": "pojazdy ciężkie na dobę"},
+    "rule": {
+        "en": "The {n} longest-running heavy-traffic corridors of the national roads in the GDDKiA General Traffic "
+        "Measurement {year}. A corridor is one road end to end (A1a to A1d count as A1), taken as its longest continuous "
+        "piece of measured sections, at least {min_km} km; the roads are ranked by work, the sum of heavy vehicles per day "
+        "times section length (vehicle-km per day). Heavy vehicles are lorries without and with trailer, counted per day "
+        "on a section (annual mean). A corridor's value is the mean heavy vehicles per day weighted by section length; "
+        "its peak is its busiest section. The top three: {top}. The busiest single section is {busiest}. "
+        "These are vehicles on a section, including transit: not tonnes, not zloty.",
+        "pl": "{n} najdłuższych korytarzy ciężkiego ruchu na drogach krajowych w Generalnym Pomiarze Ruchu {year} (GDDKiA). "
+        "Korytarz to jedna droga od końca do końca (A1a do A1d liczą się jako A1), wzięta jako jej najdłuższy ciągły "
+        "fragment zmierzonych odcinków, co najmniej {min_km} km; drogi uszeregowano według pracy, czyli sumy liczby "
+        "pojazdów ciężkich na dobę razy długość odcinka (pojazdokilometry na dobę). Pojazdy ciężkie to ciężarówki bez "
+        "przyczepy i z przyczepą, liczone na dobę na odcinku (średnia roczna). Wartość korytarza to średnia liczba pojazdów "
+        "ciężkich na dobę ważona długością odcinka; jego szczyt to najbardziej obciążony odcinek. Trzy pierwsze: "
+        "{top}. Najbardziej obciążony pojedynczy odcinek to {busiest}. To pojazdy na odcinku, łącznie z tranzytem: "
+        "nie tony i nie złote.",
+    },
+    "top": {"en": "{road} {value} per day over {km} km", "pl": "{road} {value} na dobę na {km} km"},
+    "busiest": {"en": "{road} {stretch} ({value} per day)", "pl": "{road} {stretch} ({value} na dobę)"},
+    "path_note": {
+        "en": "GPR measures a section, not a trip: the count includes transit and every other journey on the road. The "
+        "line drawn follows the national road on the hex grid and is a drawing aid, not the way particular goods travel.",
+        "pl": "GPR mierzy odcinek, nie przejazd: liczba obejmuje tranzyt i wszystkie inne przejazdy tą drogą. Narysowana "
+        "linia biegnie drogą krajową po siatce heksów, ale służy tylko do rysowania, nie pokazuje drogi konkretnych "
+        "towarów.",
+    },
+    "links_note": {
+        "en": "Heavy vehicles per day on every road link of the map that GPR {year} measures, busiest section where several "
+        "share a link. Links of roads GPR does not measure are not listed, never shown as zero.",
+        "pl": "Pojazdy ciężkie na dobę na każdym odcinku sieci dróg na mapie, który mierzy GPR {year}; gdy kilka odcinków "
+        "dzieli łącze, liczy się najbardziej obciążony. Łączy dróg, których GPR nie mierzy, nie ma na liście i nigdy nie "
+        "pokazują zera.",
+    },
+    "rail_unit_label": {"en": "tonnes", "pl": "tony"},
+    "rail_rule": {
+        "en": "Tonnes of goods moved by rail between the 17 NUTS-2 regions in {year} (Eurostat tran_r_rago, reported by "
+        "Poland), both directions summed. Eurostat withholds many cells as confidential or does not have them: a pair is "
+        "listed when at least one direction is published, and marked as partial when the other is not (its value is then a "
+        "lower bound). Pairs with no published direction are counted as suppressed and never shown as zero.",
+        "pl": "Tony towarów przewiezionych koleją między 17 regionami NUTS-2 w {year} r. (Eurostat tran_r_rago, dane Polski), "
+        "suma obu kierunków. Eurostat ukrywa część komórek jako poufne albo ich nie ma: para jest na liście, gdy "
+        "opublikowany jest co najmniej jeden kierunek; jest oznaczona jako częściowa, gdy drugiego nie ma (wtedy wartość jest "
+        "dolną granicą). Pary bez żadnego opublikowanego kierunku są liczone jako utajnione i nigdy nie pokazują zera.",
+    },
+    "rail_note": {
+        "en": "Of the {cells} region-to-region cells, {conf} are confidential and {miss} are not available; {pairs} of "
+        "the {all_pairs} region pairs have no published direction at all. Any ranking of these flows is a ranking of "
+        "published cells only.",
+        "pl": "Z {cells} komórek region-region {conf} jest poufnych, a {miss} nie ma w danych; {pairs} z {all_pairs} par "
+        "regionów nie ma żadnego opublikowanego kierunku. Każdy ranking tych przepływów to ranking tylko opublikowanych "
+        "komórek.",
+    },
+}
 
 
-# ------------------------------------------------------------------ flows
+def text(key: str, **fmt) -> tuple[str, str]:
+    t = TEXTS[key]
+    en = t["en"].format(**{k: v[0] if isinstance(v, tuple) else v for k, v in fmt.items()})
+    pl = t["pl"].format(**{k: v[1] if isinstance(v, tuple) else v for k, v in fmt.items()}) if t["pl"] else ""
+    return en, pl
 
 
-def aggregate(faf: dict, parts_state: dict, zone_of: dict):
-    """Route sums between merged zones (interstate part pairs only) and all partner sums (any part pair)."""
-    route = defaultdict(lambda: {"modes": defaultdict(lambda: [0.0, 0.0, 0.0]), "sctg": defaultdict(float)})
-    partner = defaultdict(lambda: defaultdict(lambda: defaultdict(float)))  # zone → other → mode → value
-    for p in faf["pairs"]:
-        a, b = p["a"], p["b"]
-        if a not in zone_of or b not in zone_of:
+def thousands(v: int, lang: str) -> str:
+    return f"{v:,}" if lang == "en" else f"{v:,}".replace(",", " ")
+
+
+def road_label(road: str) -> str:
+    road = re.sub(r"(\d+)[a-z]$", r"\1", (road.split() or [""])[0])
+    return road if road[:1] in ("A", "S") else f"DK {road}"
+
+
+def trace_section(grid: HexGrid, proj, lines: list[list[list[float]]]) -> dict[tuple[int, int], float]:
+    out: dict[tuple[int, int], float] = defaultdict(float)
+    for line in lines:
+        pts = [proj(lon, lat) for lon, lat in line]
+        samples, s = [], 0.0
+        for i, ((x0, y0), (x1, y1)) in enumerate(zip(pts, pts[1:])):
+            seg = math.hypot(x1 - x0, y1 - y0)
+            steps = max(1, math.ceil(seg / STEP_KM))
+            for k in range(steps):
+                samples.append((s + seg * k / steps, x0 + (x1 - x0) * k / steps, y0 + (y1 - y0) * k / steps))
+            s += seg
+        if pts:
+            samples.append((s, *pts[-1]))
+        trans, cur = [], None
+        for d, x, y in samples:
+            c = grid.cell_at(x, y)
+            if c < 0:
+                continue
+            if cur is not None and c != cur:
+                trans.append((d, cur, c))
+            cur = c
+        if not trans:
             continue
-        za, zb = zone_of[a], zone_of[b]
-        if za == zb:
+        bounds = [0.0] + [(t0[0] + t1[0]) / 2 for t0, t1 in zip(trans, trans[1:])] + [s]
+        for (_, a, b), lo, hi in zip(trans, bounds, bounds[1:]):
+            walk = hex_walk(grid, a, b) if b not in grid.neighbours(a) else [a, b]
+            for u, v in zip(walk, walk[1:]):
+                out[(u, v) if u < v else (v, u)] += (hi - lo) / (len(walk) - 1)
+    return dict(out)
+
+
+def build_graph(grid: HexGrid, proj, sections: list[dict]) -> dict[tuple[int, int], dict]:
+    per_edge: dict[tuple[int, int], dict[str, tuple[float, dict]]] = defaultdict(dict)
+    for s in sections:
+        if s["hgv"] is None:
             continue
-        for m, (v, t, tm) in p["modes"].items():
-            partner[za][zb][m] += v
-            partner[zb][za][m] += v
-        if parts_state[a] == parts_state[b]:
-            continue
-        key = (za, zb) if za < zb else (zb, za)
-        r = route[key]
-        for m, vals in p["modes"].items():
-            acc = r["modes"][m]
-            for i in range(3):
-                acc[i] += vals[i]
-        for code, v in p["commodities"]:
-            r["sctg"][code] += v
-    return route, partner
+        for key, km in trace_section(grid, proj, s["lines"]).items():
+            prev = per_edge[key].get(s["nr"], (0.0, s))[0]
+            per_edge[key][s["nr"]] = (prev + km, s)
+    graph = {}
+    for key, secs in per_edge.items():
+        km, s = max(secs.values(), key=lambda t: (t[1]["hgv"], t[0]))
+        graph[key] = {"hgv": s["hgv"], "km": km, "road": road_label(s["road"]), "nr": s["nr"]}
+    return graph
 
 
-# ------------------------------------------------------------------ paths
+def road_links(graph: dict, infra: set[tuple[int, int]]) -> list[list]:
+    return sorted([a, b, e["hgv"], e["road"]] for (a, b), e in graph.items() if (a, b) in infra)
 
 
-def road_graph(infra: dict | None) -> dict:
-    cost = {}
-    if not infra:
-        return cost
-    classes = [c["id"] for c in infra.get("road_classes", [])]
-    for a, b, *_ in infra.get("rail", []):
-        cost[(a, b)] = STEP_COST["rail"]
-    for a, b, cls, *_ in infra.get("roads", []):
-        cost[(a, b)] = min(cost.get((a, b), 99), STEP_COST.get(classes[cls] if cls < len(classes) else "major", 1.4))
-    return cost
+def _sweep(adj: dict, src: int) -> tuple[dict, dict]:
+    dist, prev, queue = {src: 0}, {}, deque([src])
+    while queue:
+        u = queue.popleft()
+        for v in sorted(adj[u]):
+            if v not in dist:
+                dist[v], prev[v] = dist[u] + 1, u
+                queue.append(v)
+    return dist, prev
 
 
-def shortest_path(grid: HexGrid, owner: list, links: dict, src: int, dst: int) -> list[int]:
-    """Cheapest chain of neighbouring cells from src to dst (Dijkstra with an A* bound)."""
-    def h(c):
-        x0, y0 = grid.center(*grid.col_row(c))
-        x1, y1 = grid.center(*grid.col_row(dst))
-        return math.hypot(x1 - x0, y1 - y0) / (math.sqrt(3) * grid.radius) * STEP_COST["interstate"]
-
-    best = {src: 0.0}
-    prev = {}
-    heap = [(h(src), 0.0, src)]
-    while heap:
-        _, d, c = heapq.heappop(heap)
-        if c == dst:
-            break
-        if d > best.get(c, math.inf):
-            continue
-        for n in grid.neighbours(c):
-            key = (c, n) if c < n else (n, c)
-            step = links.get(key)
-            if step is None:
-                step = STEP_COST["land"] if owner[n] >= 0 else STEP_COST["water"]
-            nd = d + step
-            if nd < best.get(n, math.inf):
-                best[n] = nd
-                prev[n] = c
-                heapq.heappush(heap, (nd + h(n), nd, n))
-    if dst not in best:
-        return [src, dst] if src == dst else []
-    path = [dst]
-    while path[-1] != src:
+def longest_chain(links: set[tuple[int, int]]) -> list[int]:
+    adj: dict[int, set[int]] = defaultdict(set)
+    for a, b in links:
+        adj[a].add(b)
+        adj[b].add(a)
+    seen, pieces = set(), []
+    for n in sorted(adj):
+        if n not in seen:
+            piece = _sweep(adj, n)[0]
+            seen |= set(piece)
+            pieces.append(sorted(piece))
+    start = max(pieces, key=lambda p: (sum(len(adj[n]) for n in p), -p[0]))[0]
+    d, _ = _sweep(adj, start)
+    u = max(sorted(d), key=lambda k: d[k])
+    d, prev = _sweep(adj, u)
+    v = max(sorted(d), key=lambda k: d[k])
+    path = [v]
+    while path[-1] != u:
         path.append(prev[path[-1]])
-    return path[::-1]
+    return path
 
 
-# ------------------------------------------------------------------ build
+def corridors(grid: HexGrid, proj, sections: list[dict]) -> list[dict]:
+    per_road: dict[str, list[tuple[dict, list]]] = defaultdict(list)
+    for s in sections:
+        if s["hgv"] is not None:
+            per_road[road_label(s["road"])].append((s, list(trace_section(grid, proj, s["lines"]))))
+    out = []
+    for road, secs in per_road.items():
+        links = {e for _, es in secs for e in es}
+        if not links:
+            continue
+        path = longest_chain(links)
+        on = {(u, v) if u < v else (v, u) for u, v in zip(path, path[1:])}
+        picked = [s for s, es in secs if es and 2 * sum(e in on for e in es) >= len(es)]
+        km = sum(s["len_km"] for s in picked)
+        if not km:
+            continue
+        peak = max(picked, key=lambda s: (s["hgv"], s["nr"]))
+        work = sum(s["hgv"] * s["len_km"] for s in picked)
+        out.append({"id": road, "road": road, "length_km": round(km, 1), "value": round(work / km),
+                    "value_peak": peak["hgv"], "peak_section": {"id": peak["nr"], "name": peak["name"]},
+                    "work": round(work), "sections": len(picked),
+                    "road_total_km": round(sum(s["len_km"] for s, _ in secs), 1), "path": path})
+    return out
+
+
+def rail_flows(cells: list[dict], regions: list[str]) -> tuple[list[dict], dict]:
+    want = set(regions)
+    cell = {(c["load"], c["unload"]): c for c in cells if c["load"] in want and c["unload"] in want and c["load"] != c["unload"]}
+    flows, none, conf, miss = [], 0, 0, 0
+    for i, a in enumerate(sorted(regions)):
+        for b in sorted(regions)[i + 1:]:
+            vals = []
+            for k in ((a, b), (b, a)):
+                c = cell.get(k)
+                v = None if c is None else c["value"]
+                vals.append(v)
+                if v is None:
+                    if c is not None and c["flag"] == "C":
+                        conf += 1
+                    else:
+                        miss += 1
+            got = [v for v in vals if v is not None]
+            if got:
+                flows.append({"a": a, "b": b, "value": round(sum(got)), "partial": len(got) < 2})
+            else:
+                none += 1
+    return flows, {"pairs": none, "cells_confidential": conf, "cells_missing": miss}
 
 
 def build() -> None:
-    world = load_interim("_world")
-    grid, owner = HexGrid(**world["grid"]), world["owner"]
-    payload = load_interim_payload("faf5")
-    faf = payload["data"]
-    bounds = load_interim("census_boundaries")["states"]
-    abbr_of = {s["fips"]: s["abbr"] for s in bounds}
-    cities = json.loads((WEB_DATA / "cities.json").read_text())
-    ipath = WEB_DATA / "infrastructure.json"
-    infra = json.loads(ipath.read_text()) if ipath.exists() else None
+    world = json.loads((WEB_DATA / "world.json").read_text())
+    grid, proj = HexGrid(**world["grid"]), MapProjection(**world["projection"])
+    gpr = load_interim_payload("gddkia_gpr")
+    sections, year = gpr["data"]["sections"], gpr["data"]["year"]
 
-    zones, zone_of = build_zones(faf, world, cities, abbr_of)
-    parts_state = {k: z["state_fips"] for k, z in faf["zones"].items()}
-    route, partner = aggregate(faf, parts_state, zone_of)
+    graph = build_graph(grid, proj, sections)
+    infra = {tuple(sorted((a, b))) for a, b, *_ in json.loads((WEB_DATA / "infrastructure.json").read_text())["roads"]}
+    links = road_links(graph, infra)
+    cand = [c for c in corridors(grid, proj, sections) if c["length_km"] >= MIN_KM]
+    cand.sort(key=lambda c: (-c["work"], c["road"]))
+    top3 = [c for c in cand[:3]]
+    top = tuple(", ".join(TEXTS["top"][lang].format(road=c["road"], value=thousands(c["value"], lang),
+                                                    km=round(c["length_km"])) for c in top3) for lang in ("en", "pl"))
+    corr = [{"id": c["id"], "rank": i, **{k: v for k, v in c.items() if k != "id"}} for i, c in enumerate(cand[:TOP_N], 1)]
 
-    mode_ids = [m for m, _ in MODES]
-    cands = []
-    for (a, b), r in route.items():
-        za, zb = zones[a], zones[b]
-        if not za["anchor"] or not zb["anchor"] or set(za["states"]) & set(zb["states"]):
-            continue  # zones sharing a state (New York-Newark vs the rest of New York) are not a trade route
-        dist = math.dist((za["anchor"]["x"], za["anchor"]["y"]), (zb["anchor"]["x"], zb["anchor"]["y"]))
-        if dist < MIN_KM:
-            continue
-        value = sum(v[0] for v in r["modes"].values())
-        if value <= 0:
-            continue
-        cands.append((value, dist, a, b, r))
-    cands.sort(key=lambda t: (-t[0], t[2], t[3]))
+    peak = max((s for s in sections if s["hgv"] is not None), key=lambda s: s["hgv"])
+    stretch = re.sub(r"\bW\. ", "", re.sub(r"\s*/[^/]*/", "", peak["name"])).title()
+    busiest = text("busiest", road=road_label(peak["road"]), stretch=stretch,
+                   value=(thousands(peak["hgv"], "en"), thousands(peak["hgv"], "pl")))
+    rule, rule_pl = text("rule", n=len(corr), year=year, min_km=MIN_KM, top=top, busiest=busiest)
+    note, note_pl = text("path_note")
+    lnote, lnote_pl = text("links_note", year=year)
+    unit, unit_pl = text("unit_label")
 
-    links = road_graph(infra)
-    routes, used_codes = [], set()
-    for rank, (value, dist, a, b, r) in enumerate(cands[:TOP_N], 1):
-        modes = r["modes"]
-        shares = {m: round(modes[m][0] / value, 4) if m in modes else 0.0 for m in mode_ids}
-        top_mode = max(mode_ids, key=lambda m: shares[m])
-        top_c = max(r["sctg"].items(), key=lambda kv: kv[1])[0] if r["sctg"] else None
-        if top_c:
-            used_codes.add(top_c)
-        path = shortest_path(grid, owner, links, zones[a]["anchor"]["cell"], zones[b]["anchor"]["cell"])
-        routes.append({
-            "a": a, "b": b, "rank": rank,
-            "value_musd": round(value, 1),
-            "tons_k": round(sum(v[1] for v in modes.values()), 1),
-            "tmiles_m": round(sum(v[2] for v in modes.values()), 1),
-            "modes": shares, "top_mode": top_mode, "top_commodity": top_c,
-            "dist_km": round(dist),
-            "path": path,
-        })
+    rago = load_interim_payload("eurostat_rago")
+    cities = [c for c in json.loads((WEB_DATA / "cities.json").read_text()) if c["tier"] == "city"]
+    rail = build_rail(cities, rago["data"], world["owner"])
 
-    # Each zone's leading partners (any zone, either direction, all modes) and its totals.
-    tot = faf["zone_totals"]
-    internal = defaultdict(float)  # flows between the merged parts of one zone
-    for p in faf["pairs"]:
-        if p["a"] in zone_of and zone_of[p["a"]] == zone_of.get(p["b"]):
-            internal[zone_of[p["a"]]] += sum(v[0] for v in p["modes"].values())
-    for zid, z in zones.items():
-        ps = []
-        for other, ms in partner[zid].items():
-            v = sum(ms.values())
-            if v > 0:
-                ps.append([other, round(v, 1), max(ms, key=ms.get)])
-        ps.sort(key=lambda p: (-p[1], p[0]))
-        z["partners"] = ps[:PARTNERS]
-        within = sum(tot.get(code, {}).get("within", 0.0) for code in z["faf"]) + internal[zid]
-        z["totals_musd"] = {
-            "within": round(within, 1),                      # shipped inside the zone (incl. between merged parts)
-            "other_zones": round(sum(sum(ms.values()) for ms in partner[zid].values()), 1),  # to + from other zones
-            "import": round(sum(tot.get(c, {}).get("import", 0.0) for c in z["faf"]), 1),
-            "export": round(sum(tot.get(c, {}).get("export", 0.0) for c in z["faf"]), 1),
-        }
-
-    nat = defaultdict(float)
-    for code, t in tot.items():
-        for k, v in t.items():
-            nat[k] += v
-    commodities = {k: v for k, v in faf["commodities"].items() if k in used_codes}
-
-    used_zones = {r["a"] for r in routes} | {r["b"] for r in routes}
     doc = {
-        "version": 1,
-        "vintage": payload["vintage"],
-        "year": faf["year"],
-        "sources": ["faf5"],
-        "rule": RULE,
-        "path_note": PATH_NOTE,
-        "units": {"value_musd": "million current US dollars", "tons_k": "thousand short tons",
-                  "tmiles_m": "million ton-miles"},
-        "modes": [{"id": m, "name": n} for m, n in MODES],
-        "commodities": commodities,
-        "national_musd": {"domestic": round(nat["within"] + nat["out"], 1), "import": round(nat["import"], 1),
-                          "export": round(nat["export"], 1)},
-        "zones": sorted(zones.values(), key=lambda z: z["id"]),
-        "routes": routes,
+        "version": 2,
+        "vintage": f"GDDKiA GPR {year}; Eurostat tran_r_rago {rago['data']['year']}",
+        "year": year,
+        "sources": ["gddkia_gpr", "eurostat_rago"],
+        "unit": "heavy_vehicles_per_day",
+        "unit_label": unit, "unit_label_pl": unit_pl,
+        "rule": rule, "rule_pl": rule_pl,
+        "path_note": note, "path_note_pl": note_pl,
+        "links_note": lnote, "links_note_pl": lnote_pl,
+        "corridors": corr,
+        "links": links,
+        "rail": rail,
     }
     write_web("trade.json", doc)
-    print(f"    {len(zones)} zones ({sum(1 for z in zones.values() if len(z['faf']) > 1)} merged twins), "
-          f"{len(cands)} interstate pairs ≥ {MIN_KM} km, {len(routes)} routes over {len(used_zones)} zones; "
-          f"top: {zones[routes[0]['a']]['short']} – {zones[routes[0]['b']]['short']} ${routes[0]['value_musd'] / 1e3:.1f}B"
-          if routes else "    no routes")
+    print(f"    {len(graph)} traced links, {len(links)} on infrastructure road links; {len(cand)} corridors of "
+          f">= {MIN_KM} km, {len(corr)} kept; top: {corr[0]['road']} {corr[0]['length_km']} km {corr[0]['value']}; "
+          f"rail: {len(rail['flows'])} pairs, {rail['suppressed']} suppressed")
 
 
-# ------------------------------------------------------------------ check
+def build_rail(cities: list[dict], rago: dict, owner: list) -> dict:
+    anchors, regions = {}, []
+    for code, (abbr, name, override) in REGIONS.items():
+        pool = [c for c in cities if abbr in c["states"]]
+        c = next((c for c in pool if c["name"] == override), None) if override else max(pool, key=lambda c: c["population"])
+        if c is None:
+            raise ValueError(f"no anchor city for {code}")
+        anchors[code] = c
+        regions.append({"id": code, "name": name, "cell": c["cell"], "x": c["x"], "y": c["y"]})
+    codes = [r["id"] for r in regions]
+    flows, sup = rail_flows(rago["cells"], codes)
+    n_pairs = len(codes) * (len(codes) - 1) // 2
+    rule, rule_pl = text("rail_rule", year=rago["year"])
+    note, note_pl = text("rail_note", cells=len(codes) * (len(codes) - 1), conf=sup["cells_confidential"],
+                         miss=sup["cells_missing"], pairs=sup["pairs"], all_pairs=n_pairs)
+    unit, unit_pl = text("rail_unit_label")
+    return {"unit": "t", "unit_label": unit, "unit_label_pl": unit_pl, "year": rago["year"], "level": "nuts2",
+            "rule": rule, "rule_pl": rule_pl, "note": note, "note_pl": note_pl,
+            "suppressed": sup["pairs"], "suppressed_cells": sup["cells_confidential"], "missing_cells": sup["cells_missing"],
+            "regions": regions, "flows": flows}
 
 
 def check(web_dir: Path) -> list[tuple[str, str]]:
     path = Path(web_dir) / "trade.json"
     if not path.exists():
-        return [("NOTE", "trade.json not built (optional; run: build trade --deps)")]
-    out = []
+        return [("NOTE", "trade.json not built (run: build trade --deps)")]
     doc = json.loads(path.read_text())
-    for k in ("version", "vintage", "year", "sources", "rule", "modes", "commodities", "zones", "routes"):
-        if k not in doc:
-            out.append(("FAIL", f"trade.json lacks '{k}'"))
-    if out:
-        return out
-    if doc["version"] != 1:
-        out.append(("FAIL", f"trade.json version {doc['version']!r} (expected 1)"))
+    keys = ("version", "vintage", "year", "sources", "unit", "unit_label", "unit_label_pl", "rule", "rule_pl", "path_note",
+            "path_note_pl", "links_note", "links_note_pl", "corridors", "links", "rail")
+    missing = [k for k in keys if k not in doc]
+    if missing:
+        return [("FAIL", f"trade.json lacks {missing}")]
+    out = []
+    if doc["version"] != 2:
+        out.append(("FAIL", f"trade.json version {doc['version']!r} (expected 2)"))
     wpath = Path(web_dir) / "world.json"
     world = json.loads(wpath.read_text()) if wpath.exists() else None
-    grid = HexGrid(world["grid"]["radius"], world["grid"]["cols"], world["grid"]["rows"]) if world and "grid" in world else None
-    owner = (world or {}).get("owner") or []
-    cpath = Path(web_dir) / "cities.json"
-    city_ids = {c["id"] for c in json.loads(cpath.read_text())} if cpath.exists() else None
+    grid = HexGrid(**world["grid"]) if world and "grid" in world else None
+    land = (world or {}).get("owner") or []
 
-    zones = {}
+    def on_land(c):
+        return isinstance(c, int) and grid is not None and 0 <= c < grid.size and (not land or land[c] >= 0)
+
     probs = []
-    for z in doc["zones"]:
-        for k in ("id", "faf", "name", "short", "kind", "states", "cities", "anchor"):
-            if k not in z:
-                probs.append(f"zone {z.get('id')} lacks {k}")
-        zones[z.get("id")] = z
-        if z.get("kind") not in ("metro", "rest_of_state"):
-            probs.append(f"zone {z.get('id')} kind {z.get('kind')!r}")
-        a = z.get("anchor")
-        if a is not None and grid is not None:
-            c = a.get("cell")
-            if not isinstance(c, int) or not 0 <= c < grid.size or (owner and owner[c] < 0):
-                probs.append(f"zone {z.get('id')} anchor cell {c!r} is not US land")
-        if city_ids is not None and any(c not in city_ids for c in z.get("cities") or []):
-            probs.append(f"zone {z.get('id')} lists unknown cities")
-    if len(zones) != len(doc["zones"]):
-        probs.append("duplicate zone ids")
-    if probs:
-        out.append(("FAIL", f"trade.json zones: {len(probs)} problems, e.g. {probs[:3]}"))
-    else:
-        out.append(("PASS", f"trade.json zones: {len(zones)} zones, {sum(1 for z in zones.values() if z['anchor'])} anchored"))
-
-    mode_ids = {m["id"] for m in doc["modes"]}
-    probs, ranks, pairs = [], [], set()
-    for r in doc["routes"]:
-        a, b = zones.get(r.get("a")), zones.get(r.get("b"))
-        if a is None or b is None:
-            probs.append(f"route {r.get('rank')}: unknown zone")
-            continue
-        pairs.add(tuple(sorted((r["a"], r["b"]))))
-        ranks.append(r.get("rank"))
-        for k in ("value_musd", "tons_k", "dist_km"):
-            if not isinstance(r.get(k), (int, float)) or r[k] < 0:
-                probs.append(f"route {r['rank']}: {k} {r.get(k)!r}")
-        if not isinstance(r.get("value_musd"), (int, float)) or r["value_musd"] <= 0:
-            probs.append(f"route {r['rank']}: value must be positive")
-        if r.get("top_mode") not in mode_ids or set(r.get("modes", {})) - mode_ids:
-            probs.append(f"route {r['rank']}: unknown mode")
-        shares = list(r.get("modes", {}).values())
-        if shares and abs(sum(shares) - 1) > 0.01:
-            probs.append(f"route {r['rank']}: mode shares sum to {sum(shares):.3f}")
-        if r.get("top_commodity") is not None and r["top_commodity"] not in doc["commodities"]:
-            probs.append(f"route {r['rank']}: commodity {r['top_commodity']} not named")
-        p = r.get("path")
-        if p is not None and grid is not None:
-            if not p or (a["anchor"] and p[0] != a["anchor"]["cell"]) or (b["anchor"] and p[-1] != b["anchor"]["cell"]):
-                probs.append(f"route {r['rank']}: path does not join the anchors")
+    cs = doc["corridors"]
+    for i, c in enumerate(cs, 1):
+        if c.get("rank") != i:
+            probs.append(f"corridor {i}: rank {c.get('rank')!r}")
+        for k in ("value", "value_peak", "work"):
+            if not isinstance(c.get(k), int) or c[k] <= 0:
+                probs.append(f"corridor {i} {c.get('road')}: {k} {c.get(k)!r}")
+        if not (isinstance(c.get("length_km"), (int, float)) and c["length_km"] >= MIN_KM):
+            probs.append(f"corridor {i} {c.get('road')}: length_km {c.get('length_km')!r}")
+        if isinstance(c.get("value"), int) and isinstance(c.get("value_peak"), int) and c["value_peak"] < c["value"]:
+            probs.append(f"corridor {i} {c.get('road')}: value_peak below value")
+        if not (c.get("peak_section") or {}).get("id"):
+            probs.append(f"corridor {i} {c.get('road')}: no peak_section")
+        p = c.get("path")
+        if not p:
+            probs.append(f"corridor {i} {c.get('road')}: no path")
+        elif grid is not None:
+            if not all(isinstance(x, int) and 0 <= x < grid.size for x in p):
+                probs.append(f"corridor {i} {c['road']}: path cell outside the grid")
             elif any(v not in grid.neighbours(u) for u, v in zip(p, p[1:])):
-                probs.append(f"route {r['rank']}: path steps are not neighbours")
-    if ranks != list(range(1, len(ranks) + 1)):
-        probs.append("ranks are not 1..N in order")
-    vals = [r["value_musd"] for r in doc["routes"] if isinstance(r.get("value_musd"), (int, float))]
-    if vals != sorted(vals, reverse=True):
-        probs.append("routes are not sorted by value")
-    if len(pairs) != len(doc["routes"]):
-        probs.append("duplicate zone pairs")
+                probs.append(f"corridor {i} {c['road']}: path is not continuous")
+    works = [c.get("work") for c in cs]
+    if all(isinstance(w, int) for w in works) and works != sorted(works, reverse=True):
+        probs.append("corridors are not sorted by work")
+    if len({c.get("road") for c in cs}) != len(cs):
+        probs.append("duplicate roads")
+    if len(cs) != TOP_N:
+        probs.append(f"{len(cs)} corridors, expected {TOP_N}")
+    pairs = [(l[0], l[1]) for l in doc["links"]]
+    if len(set(pairs)) != len(pairs):
+        probs.append("duplicate links")
+    for l in doc["links"]:
+        if not (len(l) == 4 and l[0] < l[1] and isinstance(l[2], int) and l[2] > 0 and l[3]):
+            probs.append(f"bad link {l}")
+            break
+    if grid is not None and any(b not in grid.neighbours(a) for a, b, *_ in doc["links"]):
+        probs.append("a link joins cells that are not neighbours")
+    if any(not doc.get(k) for k in ("rule", "path_note", "links_note", "unit_label")):
+        probs.append("an English text is empty")
     if probs:
-        out.append(("FAIL", f"trade.json routes: {len(probs)} problems, e.g. {probs[:3]}"))
-    elif doc["routes"]:
-        top = doc["routes"][0]
-        out.append(("PASS", f"trade.json routes: {len(doc['routes'])} routes, ${sum(vals) / 1e3:,.0f}B in all; "
-                            f"#1 {zones[top['a']]['short']} – {zones[top['b']]['short']} ${top['value_musd'] / 1e3:,.1f}B"))
+        out.append(("FAIL", f"trade.json roads: {len(probs)} problems, e.g. {probs[:3]}"))
     else:
-        out.append(("WARN", "trade.json has no routes"))
+        top = cs[0]
+        out.append(("PASS", f"trade.json roads: {len(cs)} corridors, {len(doc['links'])} links; #1 {top['road']} "
+                            f"{top['length_km']} km, {top['value']:,} heavy vehicles/day"))
+
+    rail = doc["rail"]
+    rp = []
+    ids = [r.get("id") for r in rail.get("regions", [])]
+    for k in ("unit", "unit_label", "unit_label_pl", "year", "level", "rule", "rule_pl", "note", "note_pl", "suppressed", "regions", "flows"):
+        if k not in rail:
+            rp.append(f"rail lacks {k}")
+    if not rp:
+        for r in rail["regions"]:
+            if grid is not None and not on_land(r.get("cell")):
+                rp.append(f"region {r.get('id')} anchor is not Polish land")
+        seen = set()
+        for f in rail["flows"]:
+            if not (f.get("a") in ids and f.get("b") in ids and f["a"] < f["b"]):
+                rp.append(f"flow {f.get('a')}-{f.get('b')} is not an ordered pair of regions")
+            elif (f["a"], f["b"]) in seen:
+                rp.append(f"duplicate flow {f['a']}-{f['b']}")
+            seen.add((f.get("a"), f.get("b")))
+            if not isinstance(f.get("value"), int) or f["value"] < 0 or not isinstance(f.get("partial"), bool):
+                rp.append(f"flow {f.get('a')}-{f.get('b')}: bad value or partial")
+        n = len(ids) * (len(ids) - 1) // 2
+        if len(rail["flows"]) + rail["suppressed"] != n:
+            rp.append(f"{len(rail['flows'])} flows + {rail['suppressed']} suppressed != {n} pairs")
+    if rp:
+        out.append(("FAIL", f"trade.json rail: {len(rp)} problems, e.g. {rp[:3]}"))
+    else:
+        out.append(("PASS", f"trade.json rail: {len(ids)} regions, {len(rail['flows'])} pairs published "
+                            f"({sum(f['partial'] for f in rail['flows'])} partial), {rail['suppressed']} withheld"))
     size = path.stat().st_size
-    if size > 300_000:
-        out.append(("WARN", f"trade.json is {size / 1e3:.0f} kB (eager files should stay under ~300 kB)"))
+    if size > SIZE_LIMIT:
+        out.append(("WARN", f"trade.json is {size / 1e3:.0f} kB (eager files should stay under ~{SIZE_LIMIT // 1000} kB)"))
     return out

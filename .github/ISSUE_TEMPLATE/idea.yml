@@ -1,0 +1,20 @@
+name: Share an idea
+description: A new lens, a view, a comparison, anything the map could do
+title: "Idea: "
+labels: ["idea"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What you would like to see or do on the map
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Who it helps and how
+  - type: input
+    id: source
+    attributes:
+      label: A public source for it, if you know one

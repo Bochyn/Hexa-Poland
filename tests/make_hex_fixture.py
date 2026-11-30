@@ -1,11 +1,3 @@
-"""Regenerate tests/fixtures/hex_cases.json, the golden hex-grid cases shared with web/js/hex.js.
-
-    uv run python tests/make_hex_fixture.py
-
-Only rerun this on purpose (a deliberate change to the grid maths); test_hexgrid
-compares the live code against the committed file.
-"""
-
 from __future__ import annotations
 
 import json
@@ -15,14 +7,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from pipeline.core.hexgrid import HexGrid  # noqa: E402
+from pipeline.core.hexgrid import HexGrid
 
 FIXTURE = Path(__file__).parent / "fixtures" / "hex_cases.json"
 GRID = HexGrid(25.0, 12, 9)
 
 
 def _python_round_cell(grid: HexGrid, x: float, y: float) -> int:
-    """cell_at with Python's banker's round(), to find the ties where it differs from JS Math.round."""
     q = (math.sqrt(3) / 3 * x - y / 3) / grid.radius
     r = (2 / 3 * y) / grid.radius
     cy = -q - r
@@ -42,11 +33,9 @@ def cases() -> dict:
     for i in range(g.size):
         cx, cy = g.center(*g.col_row(i))
         points.append(("center", cx, cy))
-        for k in range(6):  # just inside each corner
+        for k in range(6):
             a = math.radians(60 * k - 30)
             points.append(("near_corner", cx + 0.9 * g.radius * math.cos(a), cy + 0.9 * g.radius * math.sin(a)))
-    # exact rounding ties (cube coordinate exactly n + 0.5), where Python's round() would disagree with JS
-    # (they occur on shared edges and corners: a lattice of quarter-width / quarter-radius steps finds them)
     w = math.sqrt(3) * g.radius
     ties = []
     for j in range(-2, 6 * g.rows + 2):

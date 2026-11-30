@@ -1,535 +1,792 @@
-"""Districts: real industry specialisation (BLS QCEW) as strategy-game districts, per metro and per county.
-
-QCEW stopped publishing metro areas by industry with the 2025 data, so a metro's jobs in an industry are the sum of
-its member counties (cities.json `counties`). Counties whose row BLS withheld for confidentiality are left out of
-the sum, so such a value is a lower bound (`suppressed` counts them, `lower_bound` flags it); a value with no
-disclosed county at all is null, never 0.
-
-Location quotient (LQ) = (metro jobs in the district's industries ÷ metro jobs in all industries) ÷ (the same
-ratio for the nation). All industries' total is QCEW industry 10, all ownerships.
-
-The rule (published in the file as `rule`):
-* A district's score is the LQ of the sum of its industries (`naics`, ownerships `own`).
-* It **appears** when that LQ is at least MIN_LQ and it has at least MIN_JOBS jobs or MIN_SHARE of the metro's
-  jobs ("broad"), or when one of its listed specialities (`sub`) has an LQ of at least SPECIALTY_LQ with at least
-  SPECIALTY_JOBS jobs or SPECIALTY_SHARE of the metro's jobs, and never under MIN_JOBS ("specialty": e.g. Houston's oil and gas inside a manufacturing-sized Industrial zone).
-* Districts are ranked by strength = jobs above the national norm (emp - emp / LQ), taking the larger of the
-  district's and its qualifying specialty's; up to MAX_PER_CITY are kept. (Ranking by jobs rather than by LQ
-  stops a small, extreme speciality from outranking what most of a city does.) Harbor needs a footprint hex on or next to water, or on a mapped river.
-* The city type `badge` comes from the strongest district, unless another listed district is extreme
-  (LQ >= BADGE_LQ and >= BADGE_SHARE of the metro's jobs: Huntsville's defense civilians, Elizabethtown's Fort Knox),
-  in which case the strongest such district wins. Its label is the speciality's nickname when one qualifies, else
-  the district's generic nickname (one vocabulary: 'Factory town', 'Military town', ...). When BLS withholds the
-  Campus jobs but R1 universities enrol at least COLLEGE_SHARE of the metro's population (IPEDS), the badge is
-  'College town' (basis 'ipeds', flagged `withheld`). No district → no badge ("diversified").
-"""
-
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
-from ..core.hexgrid import HexGrid
+from ..core.country import GRID, PROJECTION
 from ..core.paths import WEB_DATA
 from ..core.store import load_interim, load_interim_payload, write_web
+from ..sources.radon import rank_key as university_rank
+from .seats import SEAT_BASIS, SEATS
+from .world import CLC_STEP_KM, hex_lattice
 
-REQUIRES = ["bls_qcew", "ipeds", "_world", "cities.json", "world.json"]
+REQUIRES = ["pl_gus_praca", "radon", "pl_prg", "pl_clc", "_world", "cities.json", "metros.json", "infrastructure.json", "resources.json", "military.json"]
 PRODUCES = ["districts.json"]
 
 MIN_LQ = 1.25
 MIN_JOBS = 1000
 MIN_SHARE = 0.01
 SPECIALTY_LQ = 3.0
-SPECIALTY_JOBS = 5000      # a speciality alone makes a district only when it is a real share of the metro:
-SPECIALTY_SHARE = 0.005    # at least this many jobs, or this share of the metro's jobs
+SPECIALTY_JOBS = 5000
+SPECIALTY_SHARE = 0.005
 MAX_PER_CITY = 5
-TOP_INDUSTRIES = 8
-ALL_OWN = [1, 2, 3, 5]
+TOP_SECTIONS = 6
 BADGE_LQ = 6.0
 BADGE_SHARE = 0.03
-COLLEGE_SHARE = 0.15
+BADGE_PORT_TONS = 10_000_000
+CLC_INDUSTRIAL = 121
+BORDER_DEG = 0.002
+MINE_TYPES = ("coal", "lignite", "copper", "salt")
+DAM_TYPES = ("hydro", "pumped_storage")
+PLANT_TYPES = ("coal_plant", "gas_plant")
+SITE_SOURCES = ["radon", "clc_121", "gus_transport", "ourairports", "resources", "mon_garrison", "mon_airfield",
+                "bdoo_range", "centre"]
+SECTIONS = "ABCDEFGHIJKLMNOPQRS"
 
-RULE_TEXT = (
-    f"A district appears when the jobs in its industries have a location quotient (the metro's share of jobs in "
-    f"them divided by the national share) of at least {MIN_LQ:g} and number at least {MIN_JOBS:,} or "
-    f"{MIN_SHARE:.0%} of the metro's jobs, or when one of its listed specialities has a location quotient of at "
-    f"least {SPECIALTY_LQ:g} with at least {SPECIALTY_JOBS:,} jobs or {SPECIALTY_SHARE:.1%} of the metro's jobs (and "
-    f"never fewer than {MIN_JOBS:,}). Districts are ranked by how many jobs they have "
-    f"above the national norm (jobs minus jobs divided by the quotient); up to {MAX_PER_CITY} per city. A Harbor also needs a metro hex on or next to water or a mapped "
-    f"river. Metro jobs add up the member counties (BLS publishes metros as totals only from 2025 on); counties "
-    f"BLS withheld are left out, so such values are lower bounds. The city type is named after the strongest "
-    f"district, or after a listed district with a quotient of at least {BADGE_LQ:g} and at least {BADGE_SHARE:.0%} of "
-    f"the metro's jobs when there is one, and labelled by its speciality when one passes; 'Seat of government' and "
-    f"'Capital city' go only to metros holding a state capital or the national capital. When BLS withholds the "
-    f"Campus jobs but R1 research universities enrol students numbering at least {COLLEGE_SHARE:.0%} of the metro's "
-    f"population (IPEDS 12-month headcount, which includes online students), the city type is 'College town'."
+CENTRE_TESTED = ("commercial_hub", "theater_square", "entertainment_complex")
+ENCAMPMENT_RULE = (
+    "Cities are the 380 powiats. A garrison, airfield or landing site counts in the powiat of its place; a training "
+    "ground counts in every powiat whose hexes it covers; landing sites and WOT units do not qualify a city by themselves, but both count in "
+    "its installations. A place with a known point (Kraków-Balice) counts in the powiat of the gmina that holds the point. "
+    "The site shown is the first garrison, else airfield, else training ground of the powiat. A city qualifies when its "
+    "powiat holds such a site and MON counts at least 2 veterans per 1,000 residents (or at least 300 and at least 0.8 per "
+    "1,000); from 5 per 1,000 it is a Fortress, else a Garrison.")
+ENCAMPMENT_RULE_PL = (
+    "Miasto to powiat. Garnizon, lotnisko lub lądowisko liczy się w powiecie swojej miejscowości, poligon w każdym powiecie, "
+    "który pokrywa; lądowiska i jednostki WOT same nie kwalifikują miasta, ale wliczają się do jego obiektów. Miejsce o znanym "
+    "położeniu (Kraków-Balice) liczy się w powiecie gminy, w której leży ten punkt. Pokazane miejsce to pierwszy garnizon, potem lotnisko, potem poligon powiatu. Miasto się kwalifikuje, "
+    "gdy MON liczy co najmniej 2 weteranów na 1000 mieszkańców (albo 300 i 0,8 na 1000); od 5 na 1000 to Twierdza, "
+    "w przeciwnym razie Garnizon.")
+
+TEXTS = {
+    "site_source.radon": {"en": "RAD-on, register of universities", "pl": "RAD-on, rejestr uczelni"},
+    "site_source.clc_121": {"en": "CORINE Land Cover 2018, industrial and commercial units", "pl": "CORINE Land Cover 2018, tereny przemysłowe i handlowe"},
+    "site_source.gus_transport": {"en": "GUS Transport 2025, seaports", "pl": "GUS Transport 2025, porty morskie"},
+    "site_source.ourairports": {"en": "OurAirports, airport register", "pl": "OurAirports, rejestr lotnisk"},
+    "site_source.resources": {"en": "resources layer (mines, power plants, dams)", "pl": "warstwa surowców (kopalnie, elektrownie, zapory)"},
+    "site_source.mon_garrison": {"en": "Ministry of National Defence, garrisons", "pl": "Ministerstwo Obrony Narodowej, garnizony"},
+    "site_source.mon_airfield": {"en": "Ministry of National Defence, airfields", "pl": "Ministerstwo Obrony Narodowej, lotniska wojskowe"},
+    "site_source.bdoo_range": {"en": "BDOO, military training grounds", "pl": "BDOO, poligony wojskowe"},
+    "site_source.centre": {"en": "city centre hex", "pl": "heks centrum miasta"},
+    "rule.text": {"en": (
+        "A district appears when the working residents in its PKD sections have a location quotient (the city's share of "
+        "jobs in them divided by Poland's share) of at least 1.25 and number at least 1,000 or 1% of the city's jobs, or "
+        "when one of its listed sections has a quotient of at least 3 with at least 5,000 jobs or 0.5% of the city's jobs "
+        "(and never under 1,000). Districts are ranked by the jobs they hold above the national norm (jobs minus jobs "
+        "divided by the quotient); at most 5 per city, register districts first. A metropolis adds up its member cities. "
+        "Jobs are counted where people live (GUS, December 2025); the section is the employer's main activity, so "
+        "residence stands for workplace. In a land powiat that measures commuters, who work in the neighbouring big city: "
+        "so Financial centre, Theater square and Entertainment complex, which stand on the centre hex, are tested only in "
+        "the 66 cities with powiat rights. Industrial zone needs a quotient of at least 1.25, or a mine of the powiat as a "
+        "register object; a weak speciality alone is not enough. Aqueduct & dam needs a power plant or dam in the powiat. "
+        "A section GUS withheld is left out of the sum and the value is a lower bound. "
+        "Harbor, Aerodrome, Campus, Encampment and Government plaza have no quotient test: they exist because the port, "
+        "airport, academic university, garrison or seat of government exists. Campus: a city has one when an academic "
+        "university of the RAD-on register (type 'akademicka', not a vocational school) has its seat in the powiat; the "
+        "quotient of sections J and M is shown for information. Government plaza stands in the 18 cities that seat a "
+        "voivode (" + SEAT_BASIS["voivode"] + ") or a marshal (" + SEAT_BASIS["marshal"] + "), the capital among them. "
+        "An airport stands in the one powiat that holds its point, never in a neighbour. The city type names the "
+        "strongest district, or a district with a quotient of at least 6 and 3% of the city's jobs, or a port of at least "
+        "10 million tonnes; the capital is always the Capital city."), "pl": (
+        "Dzielnica pojawia się, gdy pracujący w jej sekcjach PKD mają iloraz lokalizacji (udział miasta w pracujących w tych "
+        "sekcjach podzielony przez udział Polski) co najmniej 1,25 i liczą co najmniej 1000 osób albo 1% pracujących w "
+        "mieście. Może też pojawić się, gdy jedna z wymienionych sekcji ma iloraz co najmniej 3 i co najmniej 5000 "
+        "pracujących albo 0,5% pracujących w mieście (nigdy poniżej 1000). Dzielnice porządkuje liczba pracujących ponad "
+        "normę krajową (pracujący minus pracujący podzieleni przez iloraz); najwyżej 5 na miasto, najpierw dzielnice z "
+        "rejestru. Metropolia sumuje swoje miasta składowe. Pracujących liczymy tam, gdzie mieszkają (GUS, grudzień 2025); "
+        "sekcja to główna działalność pracodawcy, więc miejsce zamieszkania zastępuje miejsce pracy. W powiecie ziemskim "
+        "mierzy to dojeżdżających do pracy w sąsiednim wielkim mieście: dlatego Centrum finansowe, Plac teatralny i Kompleks "
+        "rozrywkowy, które stoją na heksie centrum, sprawdza się tylko w 66 miastach na prawach powiatu. Strefa przemysłowa "
+        "wymaga ilorazu co najmniej 1,25 albo kopalni w powiecie jako obiektu z rejestru; sama słaba specjalizacja nie "
+        "wystarcza. Akwedukt i zapora wymagają elektrowni albo zapory w powiecie. "
+        "Sekcja, której GUS nie podał, nie wchodzi do sumy, a wartość jest dolną granicą. "
+        "Port, Lotnisko, Kampus, Obóz wojskowy i Plac rządowy nie mają testu ilorazu: istnieją, bo istnieje port, lotnisko, "
+        "uczelnia akademicka, garnizon albo siedziba władz. Kampus: miasto go ma, gdy uczelnia akademicka z rejestru RAD-on "
+        "(typ „akademicka”, nie szkoła zawodowa) ma siedzibę w powiecie; iloraz sekcji J i M podajemy informacyjnie. "
+        "Plac rządowy stoi w 18 miastach będących siedzibą wojewody (" + SEAT_BASIS["voivode"] + ") albo marszałka ("
+        + SEAT_BASIS["marshal"] + "), w tym w stolicy. Lotnisko stoi w jednym powiecie, który zawiera jego punkt, nigdy w "
+        "sąsiednim. Typ miasta nazywa najsilniejszą dzielnicę albo dzielnicę z ilorazem co najmniej 6 i udziałem co najmniej "
+        "3% pracujących w mieście, albo port o przeładunku co najmniej 10 mln ton; stolica ma zawsze typ Stolica kraju.")},
+    "rule.site_note": {"en": (
+        "Each district stands on the hex of its object, and the object lies in the city's own powiat. Campus: the "
+        "head-office address of the city's main university when it is an academic one (RAD-on, geocoded by the GUGiK address "
+        "service; RAD-on has no enrolment, so the main university is picked by the university rule below, not "
+        "measured), else the city centre. Harbor and Aerodrome: the coordinates of the port or airport in "
+        "the infrastructure layer (tonnes and passengers: GUS Transport 2025); an airport stands in the powiat that holds its "
+        "point (OurAirports). Industrial zone: a coal, lignite, copper or salt mine of the powiat when mining "
+        "is the district's strongest section, else the hex of the city's footprint with the largest CORINE 2018 class 121 "
+        "(industrial and commercial units) share. Aqueduct & dam: the largest hydro or pumped-storage plant of the powiat, "
+        "else its largest thermal plant (from the resources layer; each placed in the powiat that holds its point). Government plaza "
+        "and every other district: the city's centre hex. Encampment: the "
+        "hex of the site the military layer chose for the city. No list of car or van assembly plants is used, so "
+        "there is no Motor city type (GUS has no PKD division 29 for most powiats)."), "pl": (
+        "Każda dzielnica stoi na heksie swojego obiektu, a obiekt leży w powiecie miasta. Kampus: adres główny najważniejszej "
+        "uczelni miasta, gdy jest akademicka (RAD-on, geokodowany przez usługę adresową GUGiK; RAD-on nie podaje liczby "
+        "studentów, więc główną uczelnię wybiera reguła uczelni podana niżej, a nie pomiar), w przeciwnym razie centrum miasta. "
+        "Port i Lotnisko: współrzędne portu albo lotniska z warstwy infrastruktury (tony i pasażerowie: GUS Transport 2025); "
+        "lotnisko stoi w powiecie, który zawiera jego punkt (OurAirports). Strefa przemysłowa: kopalnia węgla, węgla "
+        "brunatnego, miedzi albo soli w powiecie, gdy górnictwo to najsilniejsza sekcja dzielnicy; w przeciwnym razie heks "
+        "śladu miasta z największym udziałem klasy 121 CORINE 2018 (jednostki przemysłowe i handlowe). Akwedukt i zapora: "
+        "największa elektrownia wodna albo szczytowo-pompowa w powiecie, w przeciwnym razie największa elektrownia cieplna "
+        "(z warstwy zasobów; każda w powiecie, który zawiera jej punkt). Plac rządowy i pozostałe dzielnice: heks centrum "
+        "miasta. Obóz wojskowy: miejsce, które warstwa wojskowa wybrała dla miasta. Lista fabryk samochodów i dostawczaków "
+        "nie jest używana, więc nie ma typu Miasto motoryzacyjne (GUS nie ma działu PKD 29 dla większości powiatów).")},
+    "badge.lq": {"en": "{name}: {ge}{lq:.1f}× the national share of working residents", "pl": "{name}: {ge}{lq:.1f}× krajowego udziału pracujących mieszkańców"},
+    "badge.capital_label": {"en": "Capital city", "pl": "Stolica kraju"},
+    "badge.port_label": {"en": "Port city", "pl": "Miasto portowe"},
+    "badge.capital": {"en": "Seat of the national government", "pl": "Siedziba rządu i władz centralnych"},
+    "badge.port": {"en": "Port of {site}: {mt:.1f} million tonnes handled in {year}", "pl": "Port: {site}, przeładunek {mt:.1f} mln ton w {year} roku"},
+    "badge.fortress": {"en": "Fortress: {site} (MON register), {vet:.1f} veterans per 1,000 residents of the powiat", "pl": "Twierdza: {site} (rejestr MON), {vet:.1f} weteranów na 1000 mieszkańców powiatu"},
+    "campus.name": {"en": "Campus", "pl": "Kampus"},
+    "campus.description": {"en": 'A city with an academic university of the RAD-on register; science and technology: information and communication, and professional, scientific and technical activities.', "pl": 'Miasto z uczelnią akademicką z rejestru RAD-on; nauka i technologia: informacja i komunikacja oraz działalność profesjonalna, naukowa i techniczna.'},
+    "campus.caveat": {"en": 'Pinned to the university, not tested by jobs. The quotient of the two sections is shown for information; students and patents are not in it.', "pl": 'Przypięty do uczelni, bez testu zatrudnienia. Iloraz tych dwóch sekcji podajemy informacyjnie; studenci i patenty w nim nie występują.'},
+    "campus.site_rule": {"en": "The head-office address of the city's main university when it is an academic one (RAD-on, geocoded by GUGiK); the city centre otherwise.", "pl": 'Adres główny najważniejszej uczelni miasta, gdy jest akademicka (RAD-on, geokodowany przez GUGiK); w przeciwnym razie centrum miasta.'},
+    "campus.badge": {"en": "Knowledge city", "pl": "Miasto wiedzy"},
+    "campus.sub.J": {"en": "Information and communication", "pl": "Informacja i komunikacja"},
+    "campus.sub.M": {"en": "Professional, scientific and technical", "pl": "Działalność profesjonalna, naukowa i techniczna"},
+    "campus.label.J": {"en": "Tech city", "pl": "Miasto technologii"},
+    "campus.label.M": {"en": "Research city", "pl": "Miasto badań"},
+    "commercial_hub.name": {"en": "Financial centre", "pl": "Centrum finansowe"},
+    "commercial_hub.description": {"en": "Finance and insurance: banks, brokers, insurers.", "pl": "Działalność finansowa i ubezpieczeniowa: banki, domy maklerskie, ubezpieczyciele."},
+    "commercial_hub.caveat": {"en": 'Tested only in cities with powiat rights: in a land powiat jobs counted at home measure commuters to the big city.', "pl": 'Sprawdzany tylko w miastach na prawach powiatu: w powiecie ziemskim pracujący liczeni w domu to dojeżdżający do wielkiego miasta.'},
+    "commercial_hub.site_rule": {"en": "The city's centre hex.", "pl": "Heks centrum miasta."},
+    "commercial_hub.badge": {"en": "Finance city", "pl": "Miasto finansów"},
+    "industrial_zone.name": {"en": "Industrial zone", "pl": "Strefa przemysłowa"},
+    "industrial_zone.description": {"en": "Manufacturing plus mining and quarrying.", "pl": "Przetwórstwo przemysłowe oraz górnictwo i wydobywanie."},
+    "industrial_zone.caveat": {"en": "Jobs are counted at the workers' homes, so a plant's town can show fewer jobs than it has. Without a quotient of 1.25 the zone needs a mine of the powiat.", "pl": 'Pracujący liczeni są tam, gdzie mieszkają, więc miasto zakładu może pokazać mniej pracujących, niż ma zakład. Bez ilorazu 1,25 strefa wymaga kopalni w powiecie.'},
+    "industrial_zone.site_rule": {"en": "A mine of the powiat when mining is the strongest section, else the footprint hex with "
+                                        "the largest CORINE 121 share.", "pl": "Kopalnia powiatu, gdy górnictwo jest najsilniejszą sekcją; w przeciwnym razie heks śladu miasta z największym udziałem CORINE 121."},
+    "industrial_zone.badge": {"en": "Factory town", "pl": "Miasto fabryk"},
+    "industrial_zone.sub.C": {"en": "Manufacturing", "pl": "Przetwórstwo przemysłowe"},
+    "industrial_zone.sub.B": {"en": "Mining and quarrying", "pl": "Górnictwo i wydobywanie"},
+    "industrial_zone.label.C": {"en": "Factory town", "pl": "Miasto fabryk"},
+    "industrial_zone.label.B": {"en": "Mining town", "pl": "Miasto górnicze"},
+    "harbor.name": {"en": "Harbor", "pl": "Port"},
+    "harbor.description": {"en": "A seaport handling at least 100 thousand tonnes a year (GUS Transport 2025).", "pl": "Port morski o przeładunku co najmniej 100 tys. ton rocznie (GUS Transport 2025)."},
+    "harbor.caveat": {"en": "Pinned to the port, not tested by jobs: PKD section H mixes all transport.", "pl": "Przypięty do portu, bez testu zatrudnienia: sekcja H obejmuje cały transport."},
+    "harbor.site_rule": {"en": "The port's coordinates; its tonnes are the site value.", "pl": "Współrzędne portu; jego tony są wartością miejsca."},
+    "harbor.badge": {"en": "Port city", "pl": "Miasto portowe"},
+    "theater_square.name": {"en": "Theater square", "pl": "Plac teatralny"},
+    "theater_square.description": {"en": "Culture, entertainment and recreation: theatres, museums, sport.", "pl": "Działalność związana z kulturą, rozrywką i rekreacją: teatry, muzea, sport."},
+    "theater_square.caveat": {"en": 'Tested only in cities with powiat rights: in a land powiat jobs counted at home measure commuters to the big city.', "pl": 'Sprawdzany tylko w miastach na prawach powiatu: w powiecie ziemskim pracujący liczeni w domu to dojeżdżający do wielkiego miasta.'},
+    "theater_square.site_rule": {"en": "The city's centre hex.", "pl": "Heks centrum miasta."},
+    "theater_square.badge": {"en": "Arts city", "pl": "Miasto sztuki"},
+    "entertainment_complex.name": {"en": "Entertainment complex", "pl": "Kompleks rozrywkowy"},
+    "entertainment_complex.description": {"en": "Accommodation and food service: hotels, restaurants, resorts.", "pl": "Zakwaterowanie i gastronomia: hotele, restauracje, ośrodki wypoczynkowe."},
+    "entertainment_complex.caveat": {"en": 'Tested only in cities with powiat rights; tourist nights are not in the quotient.', "pl": 'Sprawdzany tylko w miastach na prawach powiatu; noclegi turystów nie wchodzą do ilorazu.'},
+    "entertainment_complex.site_rule": {"en": "The city's centre hex.", "pl": "Heks centrum miasta."},
+    "entertainment_complex.badge": {"en": "Resort city", "pl": "Miasto kurortowe"},
+    "aerodrome.name": {"en": "Aerodrome", "pl": "Lotnisko"},
+    "aerodrome.description": {"en": "A civil airport of GUS Transport 2025.", "pl": "Cywilny port lotniczy z GUS Transport 2025."},
+    "aerodrome.caveat": {"en": 'Pinned to the airport, not tested by jobs; the airport stands only in the powiat that holds it.', "pl": 'Przypięty do lotniska, bez testu zatrudnienia; lotnisko stoi tylko w powiecie, który je zawiera.'},
+    "aerodrome.site_rule": {"en": "The airport's coordinates (OurAirports); its passengers are the site value.", "pl": "Współrzędne lotniska (OurAirports); jego pasażerowie są wartością miejsca."},
+    "aerodrome.badge": {"en": "Air hub", "pl": "Węzeł lotniczy"},
+    "government_plaza.name": {"en": "Government plaza", "pl": "Plac rządowy"},
+    "government_plaza.description": {"en": 'Public administration and national defence offices: the seat of a voivode or a marshal.', "pl": 'Administracja publiczna i obrona narodowa: urzędy, siedziba wojewody albo marszałka.'},
+    "government_plaza.caveat": {"en": 'Pinned to the 18 seats of a voivode or a marshal (ustawa o wojewodzie i administracji rządowej w województwie; ustawa o samorządzie województwa), not tested by jobs.', "pl": 'Przypięty do 18 siedzib wojewody albo marszałka (ustawa o wojewodzie i administracji rządowej w województwie; ustawa o samorządzie województwa), bez testu zatrudnienia.'},
+    "government_plaza.site_rule": {"en": "The city's centre hex.", "pl": "Heks centrum miasta."},
+    "government_plaza.badge": {"en": "Government town", "pl": "Miasto rządowe"},
+    "encampment.name": {"en": "Encampment", "pl": "Obóz wojskowy"},
+    "encampment.description": {"en": "A garrison, military airfield or training ground.", "pl": "Garnizon, lotnisko wojskowe albo poligon."},
+    "encampment.caveat": {"en": "Pinned to the site, not tested by jobs; troop numbers are not published.",
+                          "pl": "Przypięty do miejsca, bez testu zatrudnienia; liczebność wojsk nie jest jawna."},
+    "encampment.site_rule": {"en": ENCAMPMENT_RULE, "pl": ENCAMPMENT_RULE_PL},
+    "encampment.badge": {"en": "Military town", "pl": "Miasto wojskowe"},
+    "encampment.fortress": {"en": "Fortress", "pl": "Twierdza"},
+    "aqueduct.name": {"en": "Aqueduct & dam", "pl": "Akwedukt i zapora"},
+    "aqueduct.description": {"en": "Electricity, gas, steam and air conditioning supply, and water supply, sewerage and waste.", "pl": "Wytwarzanie i zaopatrywanie w energię elektryczną, gaz, parę wodną, gorącą wodę i powietrze do układów klimatyzacyjnych oraz dostawa wody, gospodarowanie ściekami i odpadami."},
+    "aqueduct.site_rule": {"en": 'The largest hydro or pumped-storage plant of the powiat, else its largest thermal plant; without one the city has none.', "pl": 'Największa elektrownia wodna albo szczytowo-pompowa w powiecie, w przeciwnym razie największa elektrownia cieplna; bez niej miasto nie ma tej dzielnicy.'},
+    "aqueduct.badge": {"en": "Utility town", "pl": "Miasto infrastruktury"},
+    "aqueduct.sub.D": {"en": "Electricity, gas, steam and air conditioning supply", "pl": "Wytwarzanie i zaopatrywanie w energię elektryczną, gaz, parę wodną, gorącą wodę i powietrze do układów klimatyzacyjnych"},
+    "aqueduct.sub.E": {"en": "Water, sewerage, waste", "pl": "Dostawa wody; gospodarowanie ściekami i odpadami; rekultywacja"},
+    "aqueduct.label.D": {"en": "Power town", "pl": "Miasto energetyczne"},
+    "aqueduct.label.E": {"en": "Waterworks town", "pl": "Miasto wodociągów"},
+}
+
+
+UNIVERSITY_RULE = (
+    "RAD-on has no enrolment, so the city's main university is chosen by a rule, not measured: among its active public "
+    "universities (RAD-on kind 'Uczelnia publiczna', status 'Działająca') a general university ('Uniwersytet' without a "
+    "subject word such as economic, agricultural or medical) comes first, then a technical university ('Politechnika', "
+    "'Akademia Górniczo-Hutnicza'), then a subject university (economic, agricultural, pedagogical, maritime), then any "
+    "other non-specialised school, then specialised ones (music, art, medicine, uniformed); the oldest of the same class "
+    "wins. The head-office address is geocoded with the GUGiK address service: exact number first, then the first number "
+    "of a range, then a house up to 2 numbers away (marked as approximate); no hit means no coordinates. Separately, the "
+    "list of academic institutions holds every active institution of RAD-on university type 'akademicka' (not the "
+    "vocational 'zawodowa'), of any ownership, by the city of its head office.",
+    "RAD-on nie podaje liczby studentów, więc główną uczelnię miasta wybiera reguła, a nie pomiar: wśród aktywnych "
+    "uczelni publicznych (RAD-on: rodzaj 'Uczelnia publiczna', status 'Działająca') pierwszeństwo ma uniwersytet ogólny "
+    "('Uniwersytet' bez słowa o profilu, takiego jak ekonomiczny, rolniczy czy medyczny), potem uczelnia techniczna "
+    "('Politechnika', 'Akademia Górniczo-Hutnicza'), potem uczelnia przedmiotowa (ekonomiczna, rolnicza, pedagogiczna, "
+    "morska), potem inna uczelnia niewyspecjalizowana, na końcu wyspecjalizowane (muzyczne, artystyczne, medyczne, "
+    "mundurowe); z tej samej klasy wygrywa najstarsza. Adres siedziby jest geokodowany usługą adresową GUGiK: najpierw "
+    "dokładny numer, potem pierwszy numer z zakresu, potem dom oddalony o najwyżej 2 numery (oznaczony jako "
+    "przybliżony); brak trafienia oznacza brak współrzędnych. Osobno lista uczelni akademickich zawiera każdą aktywną "
+    "instytucję o typie RAD-on 'akademicka' (nie zawodowa), o dowolnej formie własności, według miasta jej siedziby.",
 )
 
 
-def _d(id, name, color, naics, own, sub, badge, labels, description, caveat=None):
-    return {
-        "id": id, "name": name, "icon": "d-" + id.replace("_", "-"), "color": color, "naics": naics, "own": own,
-        "sub": sub, "badge": {"id": badge[0], "label": badge[1], "labels": labels},
-        "description": description, "caveat": caveat,
-    }
+def tx(key: str, pl_kw: dict | None = None, **kw) -> tuple[str, str]:
+    e = TEXTS[key]
+    pl = {k: _PlNum(v) if isinstance(v, float) else v for k, v in {**kw, **(pl_kw or {})}.items()}
+    return e["en"].format(**kw), (e["pl"] or "").format(**pl)
 
 
-CATALOG = [
-    _d("campus", "Campus", "#4a7bd0", ["5417", "6113", "5415", "5132", "5182"], ALL_OWN,
-       {"5417": "Research labs", "6113": "Universities", "5132": "Software", "5415": "Computer services",
-        "5182": "Data centres & hosting"},
-       ("scientific", "Knowledge city"),
-       {"5417": "Research city", "6113": "College town", "5132": "Tech city", "5415": "Tech city", "5182": "Tech city"},
-       "Science and technology: research labs, colleges and universities, software publishers, computer "
-       "services and data hosting."),
-    _d("commercial_hub", "Commercial hub", "#d0a23a", ["52"], ALL_OWN,
-       {"5231": "Securities & brokerage", "524": "Insurance"},
-       ("commercial", "Finance city"), {"5231": "Finance capital", "524": "Insurance city"},
-       "Finance and insurance: banks, securities and commodity trading, insurers."),
-    _d("industrial_zone", "Industrial zone", "#c2643a", ["31_33", "211", "2121"], ALL_OWN,
-       {"3361": "Motor vehicles", "3344": "Semiconductors", "3254": "Pharmaceuticals", "3241": "Oil refining",
-        "331": "Primary metals", "211": "Oil & gas", "2121": "Coal mining"},
-       ("industrial", "Factory town"),
-       {"3361": "Motor city", "3344": "Silicon city", "3254": "Pharma city", "3241": "Refinery town",
-        "331": "Steel town", "211": "Oil town", "2121": "Coal town"},
-       "Manufacturing plus oil and gas extraction and coal mining (the strategy-game home of power plants)."),
-    _d("harbor", "Harbor", "#2f8fb0", ["483", "4883"], ALL_OWN,
-       {"483": "Shipping lines", "4883": "Port services"},
-       ("maritime", "Port city"), {"483": "Port city", "4883": "Port city"},
-       "Water transport: shipping and barge lines, and port and harbour services (cargo handling, pilots, "
-       "marinas).", "Only for metros with a hex on or next to water or a mapped river."),
-    _d("theater_square", "Theater square", "#a15bc4", ["711", "512", "516"], ALL_OWN,
-       {"711": "Performing arts & sports", "512": "Film & recording", "516": "Broadcasting"},
-       ("cultural", "Arts city"), {"711": "Arts city", "512": "Film capital", "516": "Media city"},
-       "Culture and media: theatres, orchestras, spectator sports, film and music studios, broadcasters."),
-    _d("entertainment_complex", "Entertainment complex", "#d0508a", ["713", "721"], ALL_OWN,
-       {"7132": "Casinos", "713": "Amusement & recreation", "721": "Hotels & resorts"},
-       ("entertainment", "Resort city"), {"7132": "Casino city", "713": "Resort city", "721": "Resort city"},
-       "Leisure: theme parks, casinos, golf, ski and fitness, plus hotels and resorts. Casino hotels count as "
-       "hotels (NAICS 721120)."),
-    _d("aerodrome", "Aerodrome", "#6a8fb8", ["481", "4881", "3364"], ALL_OWN,
-       {"481": "Airlines", "4881": "Airport services", "3364": "Aerospace"},
-       ("aviation", "Air hub"), {"481": "Air hub", "4881": "Air hub", "3364": "Aerospace city"},
-       "Aviation: airlines, airport services and aerospace manufacturing."),
-    _d("government_plaza", "Government plaza", "#8a9a5b", ["921", "922", "923", "924", "925", "926", "927"], [1, 2],
-       {"921": "Government offices", "922": "Courts, police & prisons", "923": "Benefit agencies",
-        "926": "Economic agencies", "927": "Space agency"},
-       ("governmental", "Government town"),
-       {"921": "Government town", "922": "Government town", "923": "Government town", "926": "Government town",
-        "927": "Space city"},
-       "Federal and state public administration (NAICS 92 without national security). Local government offices "
-       "are in every county and are left out.",
-       "State universities and hospitals are not public administration (they count in Campus)."),
-    _d("encampment", "Encampment", "#8a4a3a", ["928110"], [1, 2],
-       {"928110": "Defense civilians"},
-       ("militaristic", "Military town"), {"928110": "Military town"},
-       "National security: civilian Department of Defense staff and state National Guard employees.",
-       "Civilian defense staff only: uniformed troops are not in QCEW (see the Military layer)."),
-    _d("aqueduct", "Aqueduct & dam", "#3aa0a0", ["22"], ALL_OWN,
-       {"2211": "Power utilities", "2213": "Water & sewer"},
-       ("utility", "Utility town"), {"2211": "Power town", "2213": "Waterworks town"},
-       "Utilities: electric power generation and distribution, water, sewage and gas."),
+class _PlNum(float):
+    def __format__(self, spec: str) -> str:
+        return format(float(self), spec).replace(",", " ").replace(".", ",")
+
+
+DEFS = [
+    ("campus", "#4a7bd0", "JM", "JM"),
+    ("commercial_hub", "#d0a23a", "K", ""),
+    ("industrial_zone", "#c2643a", "CB", "CB"),
+    ("harbor", "#2f8fb0", "", ""),
+    ("theater_square", "#a15bc4", "R", ""),
+    ("entertainment_complex", "#d0508a", "I", ""),
+    ("aerodrome", "#6a8fb8", "", ""),
+    ("government_plaza", "#8a9a5b", "O", ""),
+    ("encampment", "#8a4a3a", "", ""),
+    ("aqueduct", "#3aa0a0", "DE", "DE"),
 ]
-BY_ID = {d["id"]: d for d in CATALOG}
-IDS = [d["id"] for d in CATALOG]
+IDS = [d[0] for d in DEFS]
+PKD = {d[0]: list(d[2]) for d in DEFS}
+SUBS = {d[0]: list(d[3]) for d in DEFS}
+REGISTER_ONLY = ("harbor", "aerodrome", "encampment")
 
 
-class Metrics:
-    """Adds up QCEW county entries for a set of counties."""
+def site_source_name(code: str) -> tuple[str, str]:
+    return tx(f"site_source.{code}")
 
-    def __init__(self, q: dict):
-        self.q = q
-        self.owns = q["owns"]
-        us_emp, us_wages, _ = q["us_total"]
-        self.us_emp, self.us_wages = us_emp, us_wages
 
-    def total(self, fips: list[str]) -> dict:
-        emp = wages = 0
-        known = 0
-        for f in fips:
-            e = self.q["totals"].get(f)
-            if e:
-                emp += e[0]
-                wages += e[1]
-                known += 1
-        return {"emp": emp if known else None, "wages": wages if known else None, "known": known}
+def _opt(key: str) -> tuple[str | None, str | None]:
+    return tx(key) if key in TEXTS else (None, None)
 
-    def industry(self, codes: list[str], own: list[int], fips: list[str]) -> dict:
-        """{emp, wages, chg, suppressed} over counties; emp None when no county disclosed anything."""
-        emp = wages = chg = 0
-        suppressed = 0
-        disclosed = 0
-        for f in fips:
-            sup = False
-            for c in codes:
-                row = self.q["counties"].get(c, {}).get(f)
-                if row is None:
-                    continue  # no establishment of any ownership: 0 jobs
-                for o in own:
-                    e = row[self.owns.index(o)]
-                    if e is None:
-                        sup = True
-                    elif e:
-                        emp += e[0]
-                        wages += e[1]
-                        chg += e[2]
-            if sup:
-                suppressed += 1
+
+def make_catalog() -> list[dict]:
+    out = []
+    for did, color, _, _ in DEFS:
+        sub = {s: tx(f"{did}.sub.{s}")[0] for s in SUBS[did]}
+        sub_pl = {s: tx(f"{did}.sub.{s}")[1] for s in SUBS[did]}
+        labels = {s: tx(f"{did}.label.{s}")[0] for s in SUBS[did]}
+        labels_pl = {s: tx(f"{did}.label.{s}")[1] for s in SUBS[did]}
+        label, label_pl = tx(f"{did}.badge")
+        name, name_pl = tx(f"{did}.name")
+        desc, desc_pl = tx(f"{did}.description")
+        cav, cav_pl = _opt(f"{did}.caveat")
+        rule, rule_pl = tx(f"{did}.site_rule")
+        out.append({
+            "id": did, "name": name, "name_pl": name_pl, "icon": "d-" + did.replace("_", "-"), "color": color,
+            "pkd": PKD[did], "sub": sub, "sub_pl": sub_pl,
+            "badge": {"id": BADGE_IDS[did], "label": label, "label_pl": label_pl, "labels": labels, "labels_pl": labels_pl},
+            "description": desc, "description_pl": desc_pl, "caveat": cav, "caveat_pl": cav_pl,
+            "site_rule": rule, "site_rule_pl": rule_pl,
+        })
+    return out
+
+
+BADGE_IDS = {"campus": "scientific", "commercial_hub": "commercial", "industrial_zone": "industrial", "harbor": "maritime",
+             "theater_square": "cultural", "entertainment_complex": "entertainment", "aerodrome": "aviation",
+             "government_plaza": "governmental", "encampment": "militaristic", "aqueduct": "utility"}
+
+
+def sums(jobs_list: list[dict], letters) -> tuple[int | None, int]:
+    emp = withheld = disclosed = 0
+    for j in jobs_list:
+        for s in letters:
+            v = j.get(s)
+            if v is None:
+                withheld += 1
             else:
+                emp += v
                 disclosed += 1
-        if disclosed == 0 and suppressed > 0 and emp == 0:
-            return {"emp": None, "wages": None, "chg": None, "suppressed": suppressed}
-        return {"emp": emp, "wages": wages, "chg": chg, "suppressed": suppressed}
+    return (emp if disclosed else None), withheld
 
-    def us(self, codes: list[str], own: list[int]) -> int:
-        n = 0
-        for c in codes:
-            for o in own:
-                e = self.q["us"][c][self.owns.index(o)]
-                if e:
-                    n += e[0]
-        return n
+
+def lq(emp, total, nat_emp, nat_total):
+    if emp is None or not total or not nat_emp or not nat_total:
+        return None
+    return (emp / total) / (nat_emp / nat_total)
+
+
+def excess(emp, q) -> float:
+    return emp * (1 - 1 / q) if emp and q and q > 1 else 0.0
 
 
 def _r(x, nd=3):
     return None if x is None else round(x, nd)
 
 
-def lq(emp, total, us_emp, us_total):
-    if emp is None or not total or not us_emp or not us_total:
-        return None
-    return (emp / total) / (us_emp / us_total)
-
-
-def excess(emp, q) -> float:
-    """Jobs above the national norm: emp - emp / LQ (0 when LQ <= 1)."""
-    return emp * (1 - 1 / q) if emp and q and q > 1 else 0.0
-
-
-def evaluate(m: Metrics, fips: list[str], total: int | None, wet: bool = True) -> list[dict]:
-    """Every district that passes the rule for this set of counties, strongest first (max MAX_PER_CITY)."""
+def evaluate(jobs_list: list[dict], total: int, nat: dict, skip=(), limit: int | None = MAX_PER_CITY) -> list[dict]:
     out = []
     if not total:
         return out
-    for d in CATALOG:
-        if d["id"] == "harbor" and not wet:
+    for did in IDS:
+        if did in skip or not PKD[did]:
             continue
-        v = m.industry(d["naics"], d["own"], fips)
-        if v["emp"] is None:
+        emp, withheld = sums(jobs_list, PKD[did])
+        if emp is None:
             continue
-        dlq = lq(v["emp"], total, m.us(d["naics"], d["own"]), m.us_emp)
-        share = v["emp"] / total
-        broad = dlq is not None and dlq >= MIN_LQ and (v["emp"] >= MIN_JOBS or share >= MIN_SHARE)
+        nat_emp = sum(nat["sections"][s] for s in PKD[did])
+        dlq = lq(emp, total, nat_emp, nat["total"])
+        share = emp / total
+        broad = dlq is not None and dlq >= MIN_LQ and (emp >= MIN_JOBS or share >= MIN_SHARE)
         subs = []
-        for code in d["sub"]:
-            s = m.industry([code], d["own"], fips)
-            if s["emp"] is None or s["emp"] < MIN_JOBS:
-                continue
-            slq = lq(s["emp"], total, m.us([code], d["own"]), m.us_emp)
-            if slq is not None and slq > 1:
-                subs.append((code, slq, s["emp"], excess(s["emp"], slq), s["suppressed"] > 0))
-        special = [x for x in subs if x[1] >= SPECIALTY_LQ
-                   and (x[2] >= SPECIALTY_JOBS or x[2] >= SPECIALTY_SHARE * total)]
-        best_sub = max(special or subs, key=lambda x: x[3], default=None)
-        specialty = bool(special)
-        if not (broad or specialty):
+        if len(PKD[did]) > 1:
+            for s in SUBS[did]:
+                semp, _ = sums(jobs_list, s)
+                if semp is None or semp < MIN_JOBS:
+                    continue
+                slq = lq(semp, total, nat["sections"][s], nat["total"])
+                if slq is not None and slq > 1:
+                    subs.append((s, slq, semp, excess(semp, slq), sums(jobs_list, s)[1] > 0))
+        special = [x for x in subs if x[1] >= SPECIALTY_LQ and (x[2] >= SPECIALTY_JOBS or x[2] >= SPECIALTY_SHARE * total)]
+        best = max(special or subs, key=lambda x: x[3], default=None)
+        if not (broad or special):
             continue
-        strength = max(excess(v["emp"], dlq) if broad else 0, best_sub[3] if specialty else 0)
+        strength = max(excess(emp, dlq) if broad else 0, best[3] if special else 0)
         out.append({
-            "id": d["id"], "lq": _r(dlq, 2), "emp": v["emp"], "share": _r(share, 4),
-            "avg_pay": round(v["wages"] / v["emp"]) if v["emp"] else None,
-            "sub": best_sub[0] if best_sub else None, "sub_lq": _r(best_sub[1], 2) if best_sub else None,
-            "sub_emp": best_sub[2] if best_sub else None,
-            "sub_lower_bound": bool(best_sub[4]) if best_sub else None,
+            "id": did, "basis": "gus", "lq": _r(dlq, 2), "emp": emp, "share": _r(share, 4),
+            "sub": best[0] if best else None, "sub_lq": _r(best[1], 2) if best else None,
+            "sub_emp": best[2] if best else None, "sub_lower_bound": bool(best[4]) if best else None,
             "via": "broad" if broad else "specialty", "strength": round(strength),
-            "suppressed": v["suppressed"], "lower_bound": v["suppressed"] > 0,
+            "suppressed": withheld, "lower_bound": withheld > 0,
         })
     out.sort(key=lambda r: -r["strength"])
-    return out[:MAX_PER_CITY]
+    return out if limit is None else out[:limit]
 
 
 def badge_district(dists: list[dict]) -> dict | None:
-    """The district the city type is named after: the strongest, unless a listed district is extreme."""
     if not dists:
         return None
     extreme = [d for d in dists if d["lq"] is not None and d["lq"] >= BADGE_LQ and (d["share"] or 0) >= BADGE_SHARE]
     return max(extreme, key=lambda d: d["strength"]) if extreme else dists[0]
 
 
-def college_badge(univs: list[tuple[str, int]], pop, campus_withheld: bool) -> dict | None:
-    """'College town' from IPEDS when BLS withholds the Campus jobs of a metro dominated by R1 universities."""
-    if not campus_withheld or not univs or not pop:
-        return None
-    enrolled = sum(e for _, e in univs)
-    if enrolled < COLLEGE_SHARE * pop:
-        return None
-    names = ", ".join(n for n, _ in sorted(univs, key=lambda t: -t[1])[:2])
-    return {"id": "scientific", "label": "College town", "district": "campus", "basis": "ipeds", "withheld": True,
-            "text": f"{names}: R1 research university enrolment equal to {enrolled / pop:.0%} of the metro's people "
-                    f"(IPEDS, 12-month headcount). BLS withholds part of the Campus jobs here, so that district cannot be measured."}
+def top_sections(jobs_list: list[dict], total: int, nat: dict, names: dict) -> list[dict]:
+    rows = []
+    for s in SECTIONS:
+        emp, withheld = sums(jobs_list, s)
+        if emp is None or emp < MIN_JOBS:
+            continue
+        q = lq(emp, total, nat["sections"][s], nat["total"])
+        if q is not None:
+            rows.append({"pkd": s, "emp": emp, "lq": _r(q, 2), "suppressed": withheld, "lower_bound": withheld > 0})
+    rows.sort(key=lambda r: -r["lq"])
+    return rows[:TOP_SECTIONS]
 
 
-# State capitals of the lower 48 (city name, state): 'Seat of government' goes only to metros holding one.
-STATE_CAPITALS = [
-    ("Montgomery", "AL"), ("Phoenix", "AZ"), ("Little Rock", "AR"), ("Sacramento", "CA"), ("Denver", "CO"),
-    ("Hartford", "CT"), ("Dover", "DE"), ("Tallahassee", "FL"), ("Atlanta", "GA"), ("Boise City", "ID"),
-    ("Springfield", "IL"), ("Indianapolis", "IN"), ("Des Moines", "IA"), ("Topeka", "KS"), ("Frankfort", "KY"),
-    ("Baton Rouge", "LA"), ("Augusta", "ME"), ("Annapolis", "MD"), ("Boston", "MA"), ("Lansing", "MI"),
-    ("St. Paul", "MN"), ("Jackson", "MS"), ("Jefferson City", "MO"), ("Helena", "MT"), ("Lincoln", "NE"),
-    ("Carson City", "NV"), ("Concord", "NH"), ("Trenton", "NJ"), ("Santa Fe", "NM"), ("Albany", "NY"),
-    ("Raleigh", "NC"), ("Bismarck", "ND"), ("Columbus", "OH"), ("Oklahoma City", "OK"), ("Salem", "OR"),
-    ("Harrisburg", "PA"), ("Providence", "RI"), ("Columbia", "SC"), ("Pierre", "SD"), ("Nashville", "TN"),
-    ("Austin", "TX"), ("Salt Lake City", "UT"), ("Montpelier", "VT"), ("Richmond", "VA"), ("Olympia", "WA"),
-    ("Charleston", "WV"), ("Madison", "WI"), ("Cheyenne", "WY"),
-    ("Barre", "VT"),  # Montpelier's micro area is named after Barre
-]
-
-
-def holds_state_capital(city: dict) -> bool:
-    """True when one of the metro's named principal cities is a state capital in one of its states."""
-    full = city.get("full") or city.get("name") or ""
-    names, _, st = full.partition(", ")
-    states = set(city.get("states") or []) | set(st.split(" ")[0].split("-"))
-    parts = {p.strip() for p in names.split("-")}
-    return any(cap in parts and abbr in states for cap, abbr in STATE_CAPITALS)
-
-
-def badge_for(best: dict | None, capital: bool = False, state_capital: bool = False) -> dict | None:
-    if not best:
-        return None
-    d = BY_ID[best["id"]]
-    sub = best["sub"]
-    use_sub = sub is not None and best["sub_lq"] is not None and best["sub_lq"] >= SPECIALTY_LQ
-    label = d["badge"]["labels"].get(sub, d["badge"]["label"]) if use_sub else d["badge"]["label"]
-    if capital and d["id"] == "government_plaza":
-        label = "Capital city"
-    elif d["id"] == "government_plaza" and use_sub and sub == "921" and state_capital:
-        label = "Seat of government"
-    if use_sub:
-        ge = "≥" if best.get("sub_lower_bound") else ""
-        text = f"{d['sub'][sub]}: {ge}{best['sub_lq']:.1f}× the national share of jobs"
-    else:
-        ge = "≥" if best.get("lower_bound") else ""
-        text = f"{d['name']}: {ge}{best['lq']:.1f}× the national share of jobs"
-    return {"id": d["badge"]["id"], "label": label, "district": d["id"], "text": text, "basis": "qcew"}
-
-
-def wet_cities(cities: list[dict], world_i: dict, world: dict) -> set[str]:
-    """Ids of cities with a footprint hex on or next to water, or on a mapped river."""
-    grid = HexGrid(**world_i["grid"])
-    water = world_i["water"]
-    river_cells = set()
-    for r in world.get("rivers") or []:
-        pts = r.get("pts") or []
-        for i in range(0, len(pts) - 2, 2):
-            x0, y0, x1, y1 = pts[i], pts[i + 1], pts[i + 2], pts[i + 3]
-            n = max(1, int(((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5 / 4))
-            for k in range(n + 1):
-                c = grid.cell_at(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n)
-                if c is not None and 0 <= c < len(water):
-                    river_cells.add(c)
-    out = set()
-    for c in cities:
-        cells = c.get("footprint") or ([c["cell"]] if c.get("cell") is not None else [])
-        for cell in cells:
-            if cell in river_cells or any(water[n] > 0 for n in [cell, *grid.neighbours(cell)]):
-                out.add(c["id"])
-                break
+def clc_121_shares(clc: dict, grid, proj, cells) -> dict:
+    rows, legend = clc["rows"], clc["legend"]
+    lon0, lat0, dlon, dlat = clc["lon0"], clc["lat0"], clc["dlon"], clc["dlat"]
+    ncols, nrows = clc["cols"], len(rows)
+    lattice = hex_lattice(grid.radius, CLC_STEP_KM)
+    out = {}
+    for cell in cells:
+        cx, cy = grid.center(*grid.col_row(cell))
+        n = hit = 0
+        for ox, oy in lattice:
+            lon, lat = proj.inverse(cx + ox, cy + oy)
+            c, r = math.floor((lon - lon0) / dlon), math.floor((lat0 - lat) / dlat)
+            if 0 <= c < ncols and 0 <= r < nrows:
+                ch = rows[r][c]
+                if ch in legend:
+                    n += 1
+                    hit += legend[ch] == CLC_INDUSTRIAL
+        out[cell] = hit / n if n else None
     return out
 
 
-def build() -> None:
-    payload = load_interim_payload("bls_qcew")
-    q = payload["data"]
-    world_i = load_interim("_world")
-    cities = json.loads((WEB_DATA / "cities.json").read_text())
-    world = json.loads((WEB_DATA / "world.json").read_text())
-    m = Metrics(q)
-    titles = q["codes"]
-    wet = wet_cities(cities, world_i, world)
-    r1 = {}
-    for i in load_interim_payload("ipeds")["data"]["institutions"].values():
-        if i.get("research") == 1 and i.get("cbsa") and i.get("enrollment"):
-            r1.setdefault(i["cbsa"], []).append((i["name"].replace("-Main Campus", ""), i["enrollment"]))
-    campus = BY_ID["campus"]
+def next_to_water(grid, water, cell: int) -> bool:
+    return any(water[c] > 0 for c in [cell, *grid.neighbours(cell)])
 
-    detail = [c for c in titles if c not in ("10", "31_33", "52", "22")]
-    industries = {}
-    for c in titles:
-        if c == "10":
-            continue
-        us_emp = m.us([c], ALL_OWN)
-        industries[c] = {"title": titles[c], "us_emp": us_emp}
 
-    out_cities: dict[str, dict] = {}
+def _in_ring(lon: float, lat: float, ring: list) -> bool:
+    inside, j = False, len(ring) - 1
+    for i, (xi, yi) in enumerate(ring):
+        xj, yj = ring[j]
+        if (yi > lat) != (yj > lat) and lon < (xj - xi) * (lat - yi) / (yj - yi) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+
+class PowiatIndex:
+    def __init__(self, powiaty: list[dict]):
+        self.items = []
+        for p in powiaty:
+            pts = [pt for r in p["rings"] for pt in r]
+            xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+            box = (min(xs), min(ys), max(xs), max(ys))
+            self.items.append((p["teryt"], p["rings"], box, (box[2] - box[0]) * (box[3] - box[1])))
+
+    def at(self, lon: float, lat: float) -> str | None:
+        best = None
+        for teryt, rings, (x0, y0, x1, y1), area in self.items:
+            if x0 <= lon <= x1 and y0 <= lat <= y1 and (best is None or area < best[0]):
+                if sum(_in_ring(lon, lat, r) for r in rings) % 2:
+                    best = (area, teryt)
+        return best[1] if best else None
+
+
+def academic_by_powiat(cities: list[dict], academic: dict[str, list[str]]) -> dict[str, list[str]]:
+    out = {}
     for c in cities:
-        fips = c.get("counties") or []
-        tot = m.total(fips)
-        if tot["emp"] is None:
-            out_cities[c["id"]] = None
-            continue
-        total = tot["emp"]
-        top = []
-        for code in detail:
-            v = m.industry([code], ALL_OWN, fips)
-            if v["emp"] is None or v["emp"] < MIN_JOBS:
-                continue
-            ilq = lq(v["emp"], total, industries[code]["us_emp"], m.us_emp)
-            if ilq is None:
-                continue
-            prev = v["emp"] - v["chg"]
-            top.append({
-                "naics": code, "emp": v["emp"], "lq": _r(ilq, 2),
-                "avg_pay": round(v["wages"] / v["emp"]) if v["emp"] else None,
-                "oty_pct": _r(v["chg"] / prev, 4) if prev > 0 else None,
-                "suppressed": v["suppressed"], "lower_bound": v["suppressed"] > 0,
-            })
-        top.sort(key=lambda r: -r["lq"])
-        dists = evaluate(m, fips, total, c["id"] in wet)
-        out_cities[c["id"]] = {
-            "emp": total, "avg_pay": round(tot["wages"] / total) if total else None,
-            "counties": [tot["known"], len(fips)],
-            "top": top[:TOP_INDUSTRIES],
-            "districts": dists,
-            "badge": None,
-        }
-        withheld = (not any(d["id"] == "campus" for d in dists)
-                    and m.industry(campus["naics"], campus["own"], fips)["suppressed"] > 0)
-        out_cities[c["id"]]["badge"] = (college_badge(r1.get(c["id"], []), c.get("population"), withheld)
-                                        or badge_for(badge_district(dists), bool(c.get("capital")),
-                                                     holds_state_capital(c)))
+        names = academic.get(c["seat_name"])
+        if names and str(c.get("seat", "")).startswith(c["id"]):
+            out[c["id"]] = names
+    return out
 
-    out_counties = {}
-    for f, t in sorted(q["totals"].items()):
-        if not t:
-            continue
-        dists = evaluate(m, [f], t[0], True)
-        out_counties[f] = {"emp": t[0], "districts": [[d["id"], d["lq"], d["emp"]] for d in dists]}
 
-    year = q["year"]
-    catalog = []
-    for d in CATALOG:
-        e = dict(d)
-        e["naics"] = list(d["naics"])
-        catalog.append(e)
+def industrial_gate(d: dict, mines: int) -> str | None:
+    if d["via"] == "broad":
+        return "gus"
+    return "register" if d.get("sub") == "B" and mines > 0 else None
+
+
+class Context:
+    def __init__(self):
+        self.cities = [c for c in json.loads((WEB_DATA / "cities.json").read_text()) if c["tier"] == "city"]
+        self.by_id = {c["id"]: c for c in self.cities}
+        metros = json.loads((WEB_DATA / "metros.json").read_text())["metros"]
+        self.metros = {m["id"]: m for m in metros}
+        infra = json.loads((WEB_DATA / "infrastructure.json").read_text())
+        res = json.loads((WEB_DATA / "resources.json").read_text())
+        world = load_interim("_world")
+        self.water = world["water"]
+        radon = load_interim("radon")
+        self.universities = radon["universities"]
+        self.prg = PowiatIndex(load_interim("pl_prg")["powiaty"])
+        self.academic = academic_by_powiat(self.cities, radon["academic"])
+        praca = load_interim("pl_gus_praca")
+        self.nat = {"total": praca["poland"]["total"], "sections": praca["poland"]["sections"]}
+        self.ports: dict[str, list] = {}
+        for p in infra["ports"]:
+            self.ports.setdefault(p["city"], []).append(p)
+        self.airports: dict[str, list] = {}
+        for a in infra["airports"]:
+            self.airports.setdefault(self.powiat_of(a), []).append(a)
+        mil = json.loads((WEB_DATA / "military.json").read_text())
+        sites = {i["id"]: i for i in mil["installations"]}
+        self.encampments: dict[str, dict] = {}
+        for e in mil["encampments"]:
+            self.encampments[e["city"]] = {**e, "installation": sites[e["site"]]}
+        self.items: dict[str, list] = {}
+        for it in res["items"]:
+            self.items.setdefault(self.powiat_of(it), []).append(it)
+        cells = {c for city in self.cities for c in (city.get("footprint") or [city["cell"]])}
+        self.clc = clc_121_shares(load_interim("pl_clc"), GRID, PROJECTION, sorted(cells))
+        self.seat_ids = {c["id"] for c in self.cities if c.get("powiat_rights") and c["name"] in SEATS} | {
+            c["id"] for c in self.cities if c.get("capital")}
+
+    def powiat_of(self, obj: dict) -> str:
+        lon, lat = PROJECTION.inverse(obj["x"], obj["y"])
+        here = self.prg.at(lon, lat)
+        near = {self.prg.at(lon + dx, lat + dy) for dx in (-BORDER_DEG, 0, BORDER_DEG) for dy in (-BORDER_DEG, 0, BORDER_DEG)}
+        return obj["city"] if obj["city"] in near else here or obj["city"]
+
+
+def centre(core: dict) -> dict:
+    return {"cell": core["cell"], "site_source": "centre", "site_name": None, "site_value": None}
+
+
+def campus_site(ctx: Context, members: list[dict], core: dict) -> dict:
+    best = None
+    ids = {m["id"] for m in members}
+    for m in members:
+        u = ctx.universities.get(m["seat_name"])
+        if not u or u["lon"] is None or u.get("type") != "akademicka" or not str(m.get("seat", "")).startswith(m["id"]):
+            continue
+        if (u.get("teryt") and u["teryt"][:4] != m["id"]) or ctx.prg.at(u["lon"], u["lat"]) not in ids:
+            continue
+        key = university_rank({"name": u["name"], "iStartDT": u["started"]})
+        if best is None or key < best[0]:
+            best = (key, u)
+    if best is None:
+        return centre(core)
+    u = best[1]
+    cell = GRID.cell_at(*PROJECTION(u["lon"], u["lat"]))
+    if cell < 0:
+        return centre(core)
+    return {"cell": cell, "site_source": "radon", "site_name": u["name"], "site_value": None}
+
+
+def industrial_site(ctx: Context, members: list[dict], core: dict, sub: str | None) -> dict:
+    ids = {m["id"] for m in members}
+    if sub == "B":
+        mines = [it for i in ids for it in ctx.items.get(i, []) if it["type"] in MINE_TYPES]
+        if mines:
+            m = max(mines, key=lambda it: it["value"] or 0)
+            return {"cell": m["cell"], "site_source": "resources", "site_name": m["name"], "site_value": m["value"]}
+    cells = [c for m in members for c in (m.get("footprint") or [m["cell"]])]
+    best = max(cells, key=lambda c: (ctx.clc.get(c) or 0), default=None)
+    if best is None or not ctx.clc.get(best):
+        return centre(core)
+    return {"cell": best, "site_source": "clc_121", "site_name": None, "site_value": round(ctx.clc[best], 3)}
+
+
+def aqueduct_site(ctx: Context, members: list[dict]) -> dict | None:
+    items = [it for m in members for it in ctx.items.get(m["id"], [])]
+    for kinds in (DAM_TYPES, PLANT_TYPES):
+        plants = [it for it in items if it["type"] in kinds]
+        if plants:
+            p = max(plants, key=lambda it: it["value"] or 0)
+            return {"cell": p["cell"], "site_source": "resources", "site_name": p["name"], "site_value": p["value"]}
+    return None
+
+
+def register_entry(did: str, site: dict, extra: dict | None = None) -> dict:
+    return {"id": did, "basis": "rejestr", "lq": None, "emp": None, "share": None, "sub": None, "sub_lq": None,
+            "sub_emp": None, "sub_lower_bound": None, "via": "register", "strength": None, "suppressed": 0,
+            "lower_bound": False, **(extra or {}), **site}
+
+
+def label_for(best: dict) -> str:
+    cat = next(c for c in CATALOG if c["id"] == best["id"])["badge"]
+    if best.get("sub") and (best.get("sub_lq") or 0) >= SPECIALTY_LQ and best["sub"] in cat["labels"]:
+        return cat["labels"][best["sub"]], cat["labels_pl"][best["sub"]]
+    return cat["label"], cat["label_pl"]
+
+
+def make_badge(ctx: Context, members: list[dict], gus: list[dict], pinned: dict, capital: bool) -> dict | None:
+    def build(id_, label, label_pl, district, basis, key, **kw):
+        text, text_pl = tx(key, **kw)
+        return {"id": id_, "label": label, "label_pl": label_pl, "district": district, "basis": basis, "text": text, "text_pl": text_pl}
+
+    if capital:
+        label, label_pl = tx("badge.capital_label")
+        return build("governmental", label, label_pl, "government_plaza", "rejestr", "badge.capital")
+    port = pinned.get("harbor")
+    if port and (port["site_value"] or 0) >= BADGE_PORT_TONS:
+        label, label_pl = tx("badge.port_label")
+        return build("maritime", label, label_pl, "harbor", "rejestr", "badge.port",
+                     site=port["site_name"], mt=port["site_value"] / 1e6, year=2025)
+    camp = pinned.get("encampment")
+    if camp and camp["tier"] == "fortress":
+        label, label_pl = tx("encampment.fortress")
+        return build("militaristic", label, label_pl, "encampment", "rejestr", "badge.fortress",
+                     site=camp["site_name"], vet=camp["veterans_per_1000"])
+    best = badge_district(gus)
+    if best is None:
+        return None
+    label, label_pl = label_for(best)
+    sub = best["sub"] if best.get("sub") and (best.get("sub_lq") or 0) >= SPECIALTY_LQ else None
+    name, name_pl = tx(f"{best['id']}.sub.{sub}") if sub else tx(f"{best['id']}.name")
+    use = best["sub_lq"] if sub else best["lq"]
+    lower = best["sub_lower_bound"] if sub else best["lower_bound"]
+    return build(BADGE_IDS[best["id"]], label, label_pl, best["id"], "gus", "badge.lq", pl_kw={"name": name_pl},
+                 name=name, ge="≥" if lower else "", lq=use)
+
+
+def build_group(ctx: Context, members: list[dict], core: dict) -> dict:
+    total = sum(m["employed"] for m in members)
+    jobs_list = [m["jobs"] for m in members]
+    ids = {m["id"] for m in members}
+    capital = any(m.get("capital") for m in members)
+    pinned: dict[str, dict] = {}
+    ports = [p for i in ids for p in ctx.ports.get(i, [])]
+    if ports:
+        p = max(ports, key=lambda p: p["tons"] or 0)
+        pinned["harbor"] = register_entry("harbor", {"cell": p["cell"], "site_source": "gus_transport", "site_name": p["name"],
+                                                     "site_value": p["tons"], "site_value_unit": "t",
+                                                     "site_value_year": p.get("year")})
+    airports = {a["id"]: a for i in ids for a in ctx.airports.get(i, [])}
+    if airports:
+        a = max(airports.values(), key=lambda a: a["passengers"] or 0)
+        pinned["aerodrome"] = register_entry("aerodrome", {"cell": a["cell"], "site_source": "ourairports", "site_name": a["name"],
+                                                           "site_value": a["passengers"], "site_value_unit": "passengers",
+                                                           "site_value_year": a.get("year")})
+    camps = [ctx.encampments[i] for i in sorted(ids) if i in ctx.encampments]
+    if camps:
+        e = max(camps, key=lambda e: (e["tier"] == "fortress", e["veterans_per_1000"]))
+        inst = e["installation"]
+        pinned["encampment"] = register_entry("encampment", {
+            "cell": inst["cell"], "site_source": e["site_source"], "site_name": inst["name"], "site_value": None,
+            "site_id": e["site"], "tier": e["tier"], "veterans_per_1000": e["veterans_per_1000"]})
+    if capital or core["id"] in ctx.seat_ids:
+        emp, withheld = sums(jobs_list, "O")
+        pinned["government_plaza"] = register_entry("government_plaza", centre(core), {
+            "emp": emp, "share": _r(emp / total, 4) if emp is not None else None, "suppressed": withheld, "lower_bound": withheld > 0})
+    skip = ("government_plaza",) + (() if core.get("powiat_rights") else CENTRE_TESTED)
+    gus = evaluate(jobs_list, total, ctx.nat, skip=skip, limit=None)
+    cands = []
+
+    campus = next((d for d in gus if d["id"] == "campus"), None)
+    gus = [d for d in gus if d["id"] != "campus"]
+    if any(i in ctx.academic for i in ids):
+        emp, withheld = sums(jobs_list, PKD["campus"])
+        dlq = lq(emp, total, sum(ctx.nat["sections"][x] for x in PKD["campus"]), ctx.nat["total"])
+        pinned["campus"] = register_entry("campus", campus_site(ctx, members, core), {
+            "lq": _r(dlq, 2), "emp": emp, "share": _r(emp / total, 4) if emp is not None else None,
+            "suppressed": withheld, "lower_bound": withheld > 0})
+        if campus:
+            cands.append(campus)
+
+    zone = next((d for d in gus if d["id"] == "industrial_zone"), None)
+    mines = 0
+    if zone:
+        mines = sum(it["type"] in MINE_TYPES for i in ids for it in ctx.items.get(i, []))
+        gate = industrial_gate(zone, mines)
+        if gate != "gus":
+            gus.remove(zone)
+        if gate == "register":
+            keys = ("emp", "share", "sub", "sub_lq", "sub_emp", "sub_lower_bound", "suppressed", "lower_bound")
+            pinned["industrial_zone"] = register_entry("industrial_zone", industrial_site(ctx, members, core, "B"),
+                                                       {k: zone[k] for k in keys})
+            cands.append(zone)
+    aqueduct = next((d for d in gus if d["id"] == "aqueduct"), None)
+    if aqueduct and aqueduct_site(ctx, members) is None:
+        gus.remove(aqueduct)
+
+    gus = [d for d in gus if d["id"] not in pinned]
+    keep = gus[:max(0, MAX_PER_CITY - len(pinned))]
+    for d in keep:
+        d.update(site_for(ctx, d, members, core))
+    entries = keep + [pinned[k] for k in IDS if k in pinned]
+    cands = sorted(cands + keep, key=lambda d: -d["strength"])
+    if zone and not mines:
+        cands = [{**d, "sub": None, "sub_lq": None} if d is zone and d["sub"] == "B" else d for d in cands]
+    badge = make_badge(ctx, members, cands, pinned, capital)
+    return {"emp": total, "top": top_sections(jobs_list, total, ctx.nat, {}), "districts": entries, "badge": badge}
+
+
+def site_for(ctx: Context, d: dict, members: list[dict], core: dict) -> dict:
+    did = d["id"]
+    if did == "campus":
+        return campus_site(ctx, members, core)
+    if did == "industrial_zone":
+        return industrial_site(ctx, members, core, d["sub"])
+    if did == "aqueduct":
+        return aqueduct_site(ctx, members)
+    return centre(core)
+
+
+CATALOG = make_catalog()
+
+
+def build() -> None:
+    ctx = Context()
+    praca = load_interim_payload("pl_gus_praca")
+    cities = {c["id"]: build_group(ctx, [c], c) for c in ctx.cities}
+    metros = {}
+    for mid, m in ctx.metros.items():
+        members = [ctx.by_id[i] for i in m["members"] if i in ctx.by_id]
+        metros[mid] = {"core": m["core"], "members": [c["id"] for c in members], **build_group(ctx, members, ctx.by_id[m["core"]])}
+    for group in (cities, metros):
+        for row in group.values():
+            for d in row["districts"]:
+                d["site_source_name"], d["site_source_name_pl"] = site_source_name(d["site_source"])
+    rule_text = tx("rule.text")
+    site_note = tx("rule.site_note")
     doc = {
         "version": 1,
-        "vintage": payload.get("vintage") or q["vintage"],
-        "year": year,
-        "sources": ["bls_qcew", "ipeds"],
+        "vintage": f"{praca['vintage'].split(';')[0]}; RAD-on and GUGiK geocoder; GUS Transport 2025; CORINE 2018",
+        "year": 2025,
+        "sources": ["pl_gus_praca", "radon", "pl_gus_transport", "ourairports", "gisco_ports", "pl_clc", "pl_midas", "jrc_ppdb"],
         "rule": {"min_lq": MIN_LQ, "min_jobs": MIN_JOBS, "min_share": MIN_SHARE, "specialty_lq": SPECIALTY_LQ,
-                 "specialty_jobs": SPECIALTY_JOBS, "specialty_share": SPECIALTY_SHARE,
-                 "max_per_city": MAX_PER_CITY, "harbor_needs_water": True, "badge_lq": BADGE_LQ,
-                 "badge_share": BADGE_SHARE, "college_share": COLLEGE_SHARE, "text": RULE_TEXT,
-                 "county_note": "County districts use the same rule without the Harbor water test."},
-        "catalog": catalog,
-        "industries": industries,
-        "national": {"emp": m.us_emp, "avg_pay": round(m.us_wages / m.us_emp)},
-        "cities": out_cities,
-        "counties": out_counties,
+                 "specialty_jobs": SPECIALTY_JOBS, "specialty_share": SPECIALTY_SHARE, "max_per_city": MAX_PER_CITY,
+                 "badge_lq": BADGE_LQ, "badge_share": BADGE_SHARE, "badge_port_tons": BADGE_PORT_TONS,
+                 "text": rule_text[0], "text_pl": rule_text[1], "site_note": site_note[0], "site_note_pl": site_note[1],
+                 "university_rule": UNIVERSITY_RULE[0], "university_rule_pl": UNIVERSITY_RULE[1]},
+        "catalog": CATALOG,
+        "national": {"emp": ctx.nat["total"], "sections": ctx.nat["sections"]},
+        "cities": cities,
+        "metros": metros,
+        "counties": None,
     }
     write_web("districts.json", doc)
+    n = sum(len(c["districts"]) for c in cities.values())
+    print(f"    {len(cities)} cities with {n} districts, {len(metros)} metropolises")
 
 
-# ---------------------------------------------------------------------------------------------- check
-
-
-def check(web_dir: Path) -> list[tuple[str, str]]:
+def check(web_dir) -> list[tuple[str, str]]:
     web_dir = Path(web_dir)
     p = web_dir / "districts.json"
     if not p.exists():
         return [("NOTE", "districts.json: missing (optional, skipped)")]
     out: list[tuple[str, str]] = []
-    bad = lambda m: out.append(("FAIL", f"districts.json: {m}"))  # noqa: E731
+    bad = lambda m: out.append(("FAIL", f"districts.json: {m}"))
     try:
         doc = json.loads(p.read_text())
     except ValueError as exc:
         return [("FAIL", f"districts.json: invalid JSON ({exc})")]
     if not isinstance(doc, dict):
         return [("FAIL", "districts.json: top level is not an object")]
-    for k in ("version", "vintage", "year", "sources", "rule", "catalog", "industries", "national", "cities", "counties"):
+    for k in ("version", "vintage", "year", "sources", "rule", "catalog", "national", "cities", "counties"):
         if k not in doc:
             bad(f"missing key {k!r}")
     if out:
         return out
-    sp = web_dir / "sources.json"
-    if sp.exists() and isinstance(doc["sources"], list):
-        try:
-            known = {x.get("id") for x in json.loads(sp.read_text()) if isinstance(x, dict)}
-        except (ValueError, AttributeError):
-            known = None
-        if known is not None and set(doc["sources"]) - known:
-            out.append(("WARN", f"districts.json: sources missing from sources.json: {sorted(set(doc['sources']) - known)}"))
     if doc["version"] != 1:
         bad(f"version {doc['version']!r} != 1")
-    if not isinstance(doc["sources"], list) or not doc["sources"]:
-        bad("sources must be a non-empty list")
-    if not isinstance(doc["rule"], dict) or not isinstance(doc["rule"].get("text"), str):
-        bad("rule.text missing")
+    if not isinstance(doc["rule"], dict) or not isinstance(doc["rule"].get("text"), str) or not isinstance(doc["rule"].get("site_note"), str):
+        bad("rule.text and rule.site_note must be strings")
+    if doc["counties"] is not None:
+        bad("counties must be null for Poland")
     cat = doc["catalog"]
-    ids = [d.get("id") for d in cat] if isinstance(cat, list) else []
-    if ids != IDS:
-        bad(f"catalog ids {ids} != {IDS}")
-    for d in cat if isinstance(cat, list) else []:
-        for k in ("name", "icon", "color", "naics", "own", "sub", "badge", "description"):
+    if [d.get("id") for d in cat] != IDS:
+        bad(f"catalog ids {[d.get('id') for d in cat]} != {IDS}")
+    for d in cat:
+        for k in ("name", "name_pl", "icon", "color", "pkd", "sub", "sub_pl", "badge", "description", "description_pl", "caveat",
+                  "caveat_pl", "site_rule", "site_rule_pl"):
             if k not in d:
                 bad(f"catalog {d.get('id')}: missing {k!r}")
-    industries = doc["industries"] if isinstance(doc["industries"], dict) else {}
+    if out:
+        return out
     cities_path = web_dir / "cities.json"
-    city_ids = None
+    cities = doc["cities"]
+    capitals = set()
     if cities_path.exists():
-        try:
-            city_ids = {c.get("id") for c in json.loads(cities_path.read_text()) if isinstance(c, dict)}
-        except (ValueError, TypeError, AttributeError):
-            city_ids = None
-    cities = doc["cities"] if isinstance(doc["cities"], dict) else {}
-    if city_ids is not None:
-        missing = city_ids - set(cities)
-        extra = set(cities) - city_ids
-        if missing:
-            bad(f"{len(missing)} cities.json ids missing, e.g. {sorted(missing)[:3]}")
-        if extra:
-            bad(f"{len(extra)} ids not in cities.json, e.g. {sorted(extra)[:3]}")
-    n_null = n_badge = n_lower = 0
+        rows = [c for c in json.loads(cities_path.read_text()) if c.get("tier") == "city"]
+        ids = {c["id"] for c in rows}
+        capitals = {c["id"] for c in rows if c.get("capital")}
+        if set(cities) != ids:
+            bad(f"city ids differ from cities.json: {len(ids - set(cities))} missing, {len(set(cities) - ids)} extra")
+    world = web_dir / "world.json"
+    owner = json.loads(world.read_text())["owner"] if world.exists() else None
     counts = {i: 0 for i in IDS}
+    n_badge = n_lower = 0
     for cid, row in cities.items():
-        if row is None:
-            n_null += 1
-            continue
-        if not isinstance(row.get("emp"), (int, float)) or row["emp"] <= 0:
-            bad(f"city {cid}: emp must be a positive number")
         dl = row.get("districts")
         if not isinstance(dl, list) or len(dl) > MAX_PER_CITY:
             bad(f"city {cid}: districts must be a list of at most {MAX_PER_CITY}")
             continue
+        if not isinstance(row.get("emp"), int) or row["emp"] <= 0:
+            bad(f"city {cid}: emp must be a positive integer")
+        seen = set()
         for d in dl:
-            if d.get("id") not in counts:
-                bad(f"city {cid}: unknown district {d.get('id')!r}")
+            did = d.get("id")
+            if did not in counts or did in seen:
+                bad(f"city {cid}: district {did!r} unknown or repeated")
                 continue
-            counts[d["id"]] += 1
-            if d.get("emp") is None or d["emp"] <= 0:
-                bad(f"city {cid}: district {d['id']} without jobs")
+            seen.add(did)
+            counts[did] += 1
+            if d.get("basis") not in ("gus", "rejestr"):
+                bad(f"city {cid}: district {did} has basis {d.get('basis')!r}")
+            if d.get("basis") == "gus" and d.get("lq") is None:
+                bad(f"city {cid}: district {did}: a quotient district needs lq")
+            if d.get("basis") == "rejestr" and d.get("lq") is not None and did != "campus":
+                bad(f"city {cid}: district {did}: lq is null for register districts (the campus shows it for information)")
+            if d.get("site_source") not in SITE_SOURCES:
+                bad(f"city {cid}: district {did} site_source {d.get('site_source')!r}")
+            cell = d.get("cell")
+            if not isinstance(cell, int) or not 0 <= cell < GRID.size:
+                bad(f"city {cid}: district {did} cell {cell!r}")
+            elif owner is not None and owner[cell] == -2:
+                bad(f"city {cid}: district {did} stands on foreign land")
             if d.get("lower_bound") != (d.get("suppressed", 0) > 0):
-                bad(f"city {cid}: district {d['id']} lower_bound disagrees with suppressed")
-            if d.get("lower_bound"):
-                n_lower += 1
-        for t in row.get("top") or []:
-            if t.get("naics") not in industries:
-                bad(f"city {cid}: top industry {t.get('naics')!r} not in industries")
+                bad(f"city {cid}: district {did} lower_bound disagrees with suppressed")
+            n_lower += bool(d.get("lower_bound"))
+            if d.get("basis") == "gus" and (d.get("emp") is None or d["emp"] <= 0):
+                bad(f"city {cid}: district {did} without jobs")
+            if did == "aqueduct" and d.get("site_source") != "resources":
+                bad(f"city {cid}: aqueduct without a plant or dam")
         b = row.get("badge")
-        if b is not None:
+        if b:
             n_badge += 1
-            if b.get("basis") == "ipeds":
-                if b.get("withheld") is not True or b.get("district") != "campus":
-                    bad(f"city {cid}: an IPEDS badge must be a withheld Campus")
-            elif not dl or b.get("district") not in {d.get("id") for d in dl}:
-                bad(f"city {cid}: badge does not name one of its districts")
-        elif dl:
-            bad(f"city {cid}: districts but no badge")
+            if b.get("district") not in seen:
+                bad(f"city {cid}: badge names {b.get('district')!r}, not one of its districts")
+            if b.get("label") == "Capital city" and cid not in capitals:
+                bad(f"city {cid}: Capital city only for the capital")
+        if not isinstance(row.get("top"), list):
+            bad(f"city {cid}: top must be a list")
     if any(lv == "FAIL" for lv, _ in out):
         return out
-    out.append(("PASS", f"districts.json: {len(cities)} cities ({n_null} without QCEW data), {n_badge} with a city "
-                        f"type, {len(doc['counties'])} counties"))
+    empty = sum(1 for d in cat if not d["name_pl"])
+    if empty:
+        out.append(("NOTE", f"districts.json: Polish texts not yet written ({empty} of {len(cat)} catalog names_pl empty)"))
+    out.append(("PASS", f"districts.json: {len(cities)} cities, {n_badge} with a city type, {len(doc.get('metros') or {})} metropolises"))
     out.append(("NOTE", "districts.json: cities per district: " + ", ".join(f"{k} {v}" for k, v in counts.items())))
-    out.append(("NOTE", f"districts.json: {n_lower} city districts are lower bounds (suppressed counties left out)"))
+    out.append(("NOTE", f"districts.json: {n_lower} city districts are lower bounds (withheld sections left out)"))
     return out

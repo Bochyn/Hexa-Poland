@@ -1,235 +1,181 @@
-# usaciv: the United States as a strategy game, built from real data
+# Hexa Poland
 
-**Live: [karpathy.ai/usaciv](https://karpathy.ai/usaciv)** · Source code:
-[usaciv-source.zip](https://karpathy.ai/usaciv/usaciv-source.zip) (also linked from the in-app help, `?`)
+Poland's official data on one interactive map: **[hexapoland.app](https://hexapoland.app/)**
 
-![The lower 48 drawn as a 4X strategy map: painted hex terrain, rivers, state names and bronze city banners](docs/images/hero.jpg)
+Poland drawn as a hex map in the style of a turn-based strategy game, built from public registers and official
+statistics. It is an atlas, not a game: terrain comes from elevation and land-cover data, borders and towns from the
+national registers, and every number from a publisher's file. The interface and the data texts are in Polish and
+English.
 
-A visualizer (not a game) that draws the **real** United States like a turn-based strategy map. Hex terrain comes
-from elevation and land-cover data. Cities have yield banners built from GDP and job counts. Resources are real
-power plants, mines and shale plays. Roads, railroads, ports, forts and wonders sit on the tiles. There are lenses,
-a City View with citizens and districts, and a council of Advisors for slicing the data. Every number traces back
-to a public source in the in-app **Almanac**.
+![The whole country: hex terrain, motorways and expressways, city plates and voivodeship names, with the neighbouring countries under a fog veil](docs/images/polska.jpg)
 
-It is a static site: plain ES modules and Canvas 2D, with no framework, no npm and no build step. The data is built
-by a small Python pipeline that uses only the standard library, from public downloads that need no API keys.
+The map keeps growing, and it is open. If you know a public dataset that belongs on it, see a number that looks wrong
+or have an idea for a new lens, [open an issue](https://github.com/Bochyn/Hexa-Poland/issues/new/choose) or read
+[how to contribute](#contributing).
 
-<table>
-  <tr>
-    <td><img src="docs/images/east-coast.jpg" alt="The Northeast at mid zoom: Interstates and railroads between city tiles, ports, universities and the city banners of New York, Philadelphia, Baltimore and Washington"></td>
-    <td><img src="docs/images/california.jpg" alt="Central California up close: the snowy Sierra, Central Valley farmland and the coast from San Luis Obispo to Los Angeles"></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/rockies.jpg" alt="The Rockies and the Colorado Plateau: snow-capped ranges, mesas, the Great Basin, Denver and Salt Lake City"></td>
-    <td><img src="docs/images/lens-income.jpg" alt="The income lens: every county coloured by median household income"></td>
-  </tr>
-</table>
+## What is on the map
 
-## What's in it
+- Map of Poland on a 94 x 106 hex grid, hex radius 5 km, in an Albers equal-area projection centred on Poland
+  (standard parallels 50 and 54 degrees north).
+- 4,803 Polish land hexes in 16 voivodeships, 61 rivers, 354 lakes and the spits of the Baltic coast. The data lists
+  all 2,479 gminas; 2,187 of them own at least one hex. The other 292 are smaller than a hex or lose every hex centre
+  to a neighbour.
+- 380 cities, one per powiat, with residents, working residents by industry and GDP, plus 647 towns and 55
+  metropolitan areas. GDP is the published figure for the six cities that are their own statistical subregion and a
+  flagged estimate for the other powiats.
+- 19 lenses by gmina or powiat, among them land cover, population, wages, flat prices, age, education, commuting and
+  religion. Each states its source, year and caveat.
+- Powiat View for every powiat: residents by work, age, origin, commuting and education, districts placed on the
+  hex of their university, port, airport or garrison, and a Places tab with the powiat's mapped objects, landmark
+  buildings, gmina revenue shares and up to three sports clubs with their venues (Wikidata, league lists of the
+  organisers) and their crests where a licensed or official file exists.
+- Under every industry of a powiat's Work section, the largest listed companies seated there, by revenue (the
+  Ministry of Finance list of large CIT taxpayers joined with the National Court Register), with the number of REGON
+  entities by size class. No register publishes head counts per company and powiat, and the page says so.
+- A card for every mapped object, opened by a click on the map: its figures with year and source, a sentence built
+  from them, gmina property-tax and extraction-fee revenue shares where available, the first sentence of its Wikipedia
+  article as a quotation (CC BY-SA 4.0) and links to Wikipedia, Wikidata and its official site. Objects are matched to
+  Wikidata by identifier, or by class, distance and name.
+- Motorways, expressways, national and voivodeship roads and rail lines from BDOO 2026, drawn at three zoom levels:
+  6 motorways, 21 expressways, 139 national roads, 831 voivodeship roads and 520 rail lines. A road number opens a
+  panel with the road's length, the powiats along it and, for national roads, traffic from the 2025 General Traffic
+  Measurement and the figures of the 15 busiest freight corridors.
+- 15 airports and 7 seaports; 477 mining areas, power plants and wind and solar farms,
+  with 2025 output for the deposits listed in the PIG-PIB mineral balance.
+- 108 garrisons, 35 military airfields and landing sites, 85 territorial defence units and 12 training grounds. No
+  troop numbers, because none are published.
+- 60 wonders chosen by five published rules: national parks, research universities, UNESCO sites, technical
+  monuments and the historic monuments of 1994. The Auschwitz-Birkenau memorial site is listed separately and is not
+  ranked.
+- Fire-service interventions by gmina and high-water warnings by voivodeship for 2024 and 2025.
+- The 2025 budget of every powiat together with its gminas, from the Ministry of Finance reports: income, spending,
+  debt, the investment share, local shares in PIT and CIT and the largest spending divisions, each with its rank
+  among the 380 powiats.
+- A page for every powiat in Polish and English, under `/powiat/<name>/` and `/en/powiat/<name>/`, with an index of
+  all powiats, a sitemap and structured data. Every number comes from `web/data`, and every source links to its
+  publisher.
+- Nine advisor screens and an explorer table.
+- A share card for every powiat with its official name, five yields and its three best places among the 380
+  powiats, opened from the city panel, by address, or from the "find your powiat" box shown on the first visit.
+- An accuracy report in the Almanac, built from `web/data/accuracy.json`: nine tests, each with its known exceptions.
+- Names of 344 physico-geographical mesoregions as map lettering, and field patterns that follow the average farm
+  size of the powiat.
+- An Arctic Navy map under a liquid-glass interface, with texts in Polish and English.
+- A borders switch that draws voivodeship or powiat boundaries; a shared link keeps the choice.
+- The land around Poland drawn under a fog veil from Natural Earth outlines, with the neighbours' borders and names,
+  so the sea and the borders run on to the edge of the screen.
 
-- **The map.** Painted hex terrain: forests, crop patchwork, wooded hills, snowy ranges, Great Basin ranges and
-  playas, Colorado Plateau mesas, marsh and suburbs. Coasts and lakes are smoothed. There are rivers and state
-  colours. Cities grow from villages into skylines across several hexes. All art is drawn in code.
-- **Yields.** The top bar and the city banners show Food, Production, Gold, Science and Culture. Gold is GDP from BEA.
-  The others are job counts by industry from the ACS. Click a yield for a report with leaderboards.
-- **Tile improvements.** Interstates and major highways, railroads, the principal ports (ranked by tonnage) and the
-  busiest airports. Turn them on and off from the **Map** menu.
-- **Military.** DoD installations are drawn as forts, one glyph per service, and the largest ranges as restricted
-  ground. The Military advisor has troops and defense dollars by state.
-- **Wonders.** 52 wonders, each chosen by a published rule: the most-visited national parks, the R1 universities
-  with the most R&D, and a set of landmarks.
-- **Trade routes.** The largest interstate freight flows between metro areas (FAF5) are drawn as caravan arcs.
-- **Lenses.** Colour every county by income, degrees, poverty, growth, broadband, homeownership, land cover, faith,
-  wellbeing, disasters, veterans and more. The legend is a histogram you can brush, and it states the caveats.
-- **City View.** Click a city:
-  - Its **citizens** appear as rows of little figures by occupation, age, commute, education and origin, so
-    San Jose's row looks different from Elkhart's.
-  - Its **districts** come from real industry specialisation (BLS QCEW location quotients): Campus, Commercial hub,
-    Industrial zone, Harbor, Theater square, Aerodrome and others. It gets a city-type badge such as
-    "Tech city" or "Motor city".
-  - It also shows GDP by industry, the workforce, resource sites, peer cities and the metro's hexes on the map.
-- **Advisors.** Docked dashboards for Energy & Resources, Economy, People, Prosperity & Housing, Knowledge, Land,
-  Military, Commerce and Culture, each linked both ways with the map. The **Explorer** turns any column of
-  states, metros or 3,100+ counties into a table and a scatter plot, and highlights your selection on the map.
-- **Sharing and navigation.**
-  - Every view has a link (the URL hash holds it), and share images are rendered off-screen.
-  - Search with `/`; press `?` for keyboard help.
-  - Works on phones.
-- **Art gallery** at `/dev/art.html`: every terrain, city, water, icon, banner and map-layer specimen at four zoom
-  levels, for working on the art.
-- **Trailer maker** at `/dev/trailer.html`: renders a 30-second 1080p MP4 trailer of the map frame by frame,
-  entirely in the browser (WebCodecs H.264 and AAC, and a small hand-written MP4 writer, with no tools to install).
-  Its soundtrack is an original score synthesised in code with the Web Audio API and timed to the cuts
-  (`web/dev/trailer/score.js`). The shots, captions, title and URL are in `web/dev/trailer/storyboard.js`.
+![The Powiat View of Kraków: working residents by industry with the largest companies seated in the powiat](docs/images/powiat-view.jpg)
 
-## Quick start
+![The wage lens: median gross pay by place of residence](docs/images/lens-wages.jpg)
 
-You need [uv](https://docs.astral.sh/uv/), which fetches a suitable Python for you (3.11+). Nothing else needs
-installing.
+![The share card of a powiat with its best places among the 380 powiats](docs/images/powiat-card.jpg)
 
-```bash
-uv run python -m pipeline serve        # http://127.0.0.1:8765
-```
+## How the map is read
 
-The built data (`web/data/`, about 6 MB) is included, so that is all it takes to run it. `web/` is a self-contained
-static site that you can upload to any static host (Netlify, S3, GitHub Pages…).
+- Positions are schematic. A hex covers about 65 km² and shows the place it contains, not an exact outline.
+- Missing data stays empty, never 0. Where a figure is not available, the map says so.
+- A city stands for its powiat. Its plate shows the residents of the seat town; the panel shows the whole powiat. A
+  powiat with no seat of its own, the ring around a big city, carries its own name and names its largest town.
+- Every lens states its source, its year and its caveats. An estimate carries the sign "≈".
 
-To make a deploy package:
+## Run it locally
 
-```bash
-uv run python -m pipeline package      # → usaciv.zip: one file to upload
-```
-
-`usaciv.zip` unzips to a `usaciv/` folder: `web/` without the dev pages, plus `usaciv-source.zip`: this whole project, minus downloads and
-caches, which the in-app help links to. If you publish your own copy, change the address `karpathy.ai/usaciv` in
-`web/index.html` (the social-card tags), in `SITE_URL` in `web/js/app/share.js` (printed on share images) and in
-`web/dev/trailer/storyboard.js`.
-
-To rebuild the data from the original publishers:
+You need [uv](https://docs.astral.sh/uv/). The built data in `web/data/` is in the repository, so the site runs at
+once:
 
 ```bash
-uv run python -m pipeline all          # download (cached) → process → build web/data/*.json → check
+uv run --frozen python -m pipeline serve        # http://127.0.0.1:8765
 ```
 
-The first full run downloads about 500 MB into `data/raw/` (not included in the source zip). Later runs reuse the cache.
-
-## How it works
-
-```
-pipeline/
-  core/       shared plumbing: cached downloads with a provenance manifest (fetch.py), the Source base class,
-              projection (geo.py), hex grid (hexgrid.py), atomic JSON IO (store.py)
-  sources/    one module per data source: fetch() raw files, process() → data/interim/<id>.json
-  build/      builders that put the sources onto the hex map → web/data/*.json
-  check.py    validates web/data against docs/DATA_CONTRACTS.md and prints a data-quality report
-tests/        unittest suite (standard library only)
-web/
-  js/         main.js (app shell), camera, hex grid (mirrors pipeline/core/hexgrid.py),
-              render/ (map layers, banners, off-screen snapshots) and render/art/ (all the tile art),
-              ui/ (panels, lenses, Almanac, minimap), app/ (app API, search, sharing, URL state),
-              ext/ (extensions: City View, Advisors, map layers)
-  data/       the generated JSON the browser loads
-  dev/        the art gallery
-docs/         DATA_CONTRACTS.md: the shape of every web/data file, shared by pipeline and browser
-```
-
-The flow is always **source → interim → builder → web/data**:
-
-- **Sources** know nothing about hexes or the UI. Each one turns a publisher's files into tidy JSON. Any `Source`
-  subclass with a `SourceInfo` is discovered automatically.
-- **Builders** put that data onto the shared 25 km hex grid (an Albers equal-area projection). They declare
-  `REQUIRES` and `PRODUCES`, run in dependency order and are skipped when they are up to date. A builder may define
-  `check(web_dir)` to add its own lines to the data-quality report.
-- **`catalog`** writes `sources.json` from the source registry and the download manifests (URL, sha256, size and
-  date of every file). That is the Almanac's bibliography, so provenance stays accurate automatically.
-- **`check`** is the gate: every line is PASS, NOTE, WARN or FAIL, and any FAIL exits 1.
-
-The browser side has a small app API (`web/js/app/api.js`, documented in `docs/DATA_CONTRACTS.md`). The City View,
-the Advisors and the map layers are all **extensions** built on it, and so can anything you add:
-- `registerStaticLayer` draws into the cached map.
-- `registerOverlay` draws per frame.
-- `registerMode` and `ui.dock` give you a docked screen.
-- `addMapToggle` adds a switch to the Map menu.
-- `loadData` lazy-loads a data file.
-- `setHighlight` links a view to the map.
-
-### Commands
+Tests and the data check:
 
 ```bash
-uv run python -m pipeline list                        # sources and builders (in build order)
-uv run python -m pipeline fetch [source …]            # download raw files (cached; --force re-downloads)
-uv run python -m pipeline process [source …]          # raw → data/interim/<source>.json
-uv run python -m pipeline build [builder …]           # interim → web/data; up-to-date builders are skipped
-uv run python -m pipeline build cities --deps         # …also run the builders `cities` depends on
-uv run python -m pipeline build --force               # rebuild everything
-uv run python -m pipeline check                       # validate web/data + data-quality report (exit 1 on FAIL)
-uv run python -m pipeline all [--offline]             # fetch + process + build + check
-uv run python -m pipeline serve [--port 8765]         # serve web/
-uv run python -m pipeline package                     # usaciv.zip: the site to upload, with the source inside
-uv run python -m unittest discover -s tests           # tests
+uv run --frozen python -m unittest discover -s tests
+uv run --frozen python -m pipeline check
 ```
 
-`--offline` never touches the network: it uses the newest complete cached release of each source.
+To rebuild the map data from the publishers:
 
-### Adding a data source
+```bash
+uv run --frozen python -m pipeline all          # fetch, process, build, then check
+```
 
-1. Create `pipeline/sources/<name>.py` with a `Source` subclass. Give it a `SourceInfo` (title, publisher,
-   license, description, what it's used for), a `fetch()` that calls `self.download(url, filename)`, and a
-   `process()` that returns a dict.
-2. Use it from a builder: extend an existing one or add a module to `pipeline/build/` with `REQUIRES`, `PRODUCES`
-   and `build()`. A new lens is just another entry in `lenses.json`. Document any new file shape in
-   `docs/DATA_CONTRACTS.md`.
-3. Run `uv run python -m pipeline fetch <name> && uv run python -m pipeline process <name> && uv run python -m pipeline build --deps <builder> && uv run python -m pipeline check`.
+The first full fetch downloads about 800 MB into `data/raw/`, which is not in the repository. Some tables come from the
+GUS BDL API, which serves 1,000 anonymous calls per 12 hours per address. Responses are cached, and a free key from GUS
+in the `GUS_BDL_KEY` environment variable raises the limit. One source, the PIG-PIB mineral balance, is a manual
+download: `pipeline fetch` prints the page and the file name, and without the file the deposit output stays empty.
 
-## Data sources
+`uv run --frozen python -m pipeline list` shows the sources and builders. [docs/DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md)
+describes every file in `web/data/`.
 
-All are public and none needs an API key: 31 sources in all. The Almanac (open it from the top bar) lists the exact
-files, URLs, checksums and caveats.
+`uv run --frozen python -m pipeline package --base-url <site address>/` builds `dist/`, a folder for any static file
+host: the site without the developer pages, the powiat pages `powiat/<name>/` and `en/powiat/<name>/`, the indexes
+`powiaty/` and `en/counties/`, the card images in both languages, `sitemap.xml`, `robots.txt` and a `_headers` file with
+a strict Content-Security-Policy that allows no other host. It needs Node 22+ and Chrome or Chromium (overridable with
+the `CHROME` environment variable) for the card images and ends with a check that no file is over 25 MiB. The package
+this command builds loads nothing from other hosts and sends no data anywhere.
 
-| Source | Publisher | Used for |
-|---|---|---|
-| Cartographic boundaries 2023, 1:20M | U.S. Census Bureau | Land vs. water, state borders, county lookup |
-| Gazetteer 2024 | U.S. Census Bureau | City locations, county land area |
-| CBSA delineation files, July 2023 | Census / OMB | Metro member counties, principal cities |
-| American Community Survey 1-year (2025) | U.S. Census Bureau | City and state yields and panels, citizens, the national top bar |
-| American Community Survey 5-year (2024) | U.S. Census Bureau | County lenses, veterans |
-| Population estimates (vintage 2025) | U.S. Census Bureau | Population growth, yearly metro population |
-| CAGDP2, GDP by county and industry | Bureau of Economic Analysis | Gold yield (GDP), GDP by industry |
-| ETOPO1 via ERDDAP | NOAA NCEI | Relief, hill-shading, ocean depth |
-| NLCD 2021 | USGS / MRLC | Land cover |
-| Natural Earth 1:50m and 1:10m | Natural Earth | Neighbouring countries, lakes, rivers, roads, railroads |
-| EIA-860M generator inventory | Energy Information Administration | Power plants |
-| Mine-level coal production | Energy Information Administration | Coal mines |
-| Mines data set | Mine Safety and Health Administration | Mine locations, metal mines |
-| Tight oil & shale gas plays | Energy Information Administration | Oil and gas resources |
-| QCEW annual averages by county | Bureau of Labor Statistics | Districts and city-type badges |
-| Principal Ports of the United States | U.S. Army Corps of Engineers | Ports |
-| Enplanements, all-cargo data, NASR | Federal Aviation Administration | Airports |
-| Freight Analysis Framework FAF5 | FHWA / BTS | Trade routes |
-| MIRTA installations and ranges, FY2025 | Department of Defense | Forts, restricted ground |
-| Personnel by duty state | Defense Manpower Data Center | Troops by state |
-| Defense Spending by State | DoD Office of Local Defense Community Cooperation | Defense dollars by state |
-| Park boundaries; Visitor Use Statistics | National Park Service | Park wonders, protected land |
-| National Historic Landmarks | National Park Service | Landmark wonders |
-| IPEDS directory and enrollment | NCES, Department of Education | Universities |
-| HERD Survey | National Science Foundation (NCSES) | Universities ranked by R&D |
-| 2020 U.S. Religion Census | ASARB, distributed by ARDA | Faith lenses |
-| PLACES county data | CDC | Wellbeing lens |
-| Disaster Declarations Summaries | FEMA (OpenFEMA) | Disasters lens |
-| Billion-Dollar Weather and Climate Disasters | NOAA NCEI | Billion-dollar disasters by state |
+## Contributing
 
-### Reading the map honestly
+Ideas, corrections and new data are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how, in five minutes. In short:
 
-The map is drawn to be fun, but the numbers are real, so it is worth knowing where the game metaphor stops:
+- **A dataset the map should hold**: open the "Propose a dataset" form. It needs a public source with a file, its
+  licence and the level it describes (gmina, powiat, voivodeship or a point).
+- **A wrong number, a bug or a broken link**: open the "Report a problem" form with the place and what you expected.
+- **An idea**: a new lens, a view, a comparison. Open the "Share an idea" form.
+- **Code**: say in an issue what you would like to build. Pull requests are open to collaborators, and the
+  maintainer invites people whose proposal fits. Every pull request is reviewed by the maintainer; nothing is merged
+  or published automatically.
 
-- **Yields are names given to real figures.** Gold is GDP. Food, Production, Science and Culture are job counts by
-  industry, counted where people live.
-- **Positions are schematic.** Each hex is about 1,600 km² and shows the place it covers. District plaques show
-  what a metro specialises in, not where in the metro those jobs are. Roads and rail are generalised line work.
-- **Missing data stays missing:** it is null, never 0. Where a publisher suppresses a figure, the map says so or
-  marks the estimate (≈).
-- **Selections are rules, not opinions.** Wonders, forts and trade routes are picked by rules that are published
-  inside the data files and shown in the app.
-- **Every lens states its caveat.** For example, the Religion Census counts congregations' adherents, not what
-  residents believe, and covers about half the population.
+Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). Security reports go through
+[SECURITY.md](SECURITY.md).
 
-### Credits and terms
+## The rules the map is built by
 
-The code is MIT-licensed (see [LICENSE](LICENSE)). That licence covers the code only, not the data. Most of the
-data comes from U.S. federal agencies and is in the public domain. Natural Earth is public domain. The faith lenses
-are figures derived from the 2020 U.S. Religion Census (© 2022 ASARB). They are used under the ARDA usage terms,
-which ask for credit to the Association of Statisticians of American Religious Bodies and the Association of
-Religion Data Archives. Please keep that credit if you reuse them.
+- **Sources only.** Every entry and every number comes from a publisher's file. Nothing is written from memory.
+- **Rules are data.** Every selection rule, estimate and caveat is text in the data file, and the site shows it.
+- **Two languages.** Every text exists in English and in Polish.
+- **Nothing to install.** The pipeline is Python with the standard library only; the site is plain ES modules and
+  Canvas 2D with no build step. All art is drawn in code.
+- **A memorial is not an attraction.** The Auschwitz-Birkenau memorial site has its own category, no rank and no
+  visitor count.
 
-The look is inspired by turn-based 4X strategy games, but every glyph, icon and texture here is original and drawn
-in code. This project is not affiliated with or endorsed by any game publisher.
+`main` holds the released version, the one the live site runs. Work happens on `dev`.
 
-## Ideas
+## Origin
 
-- A county-level elections lens.
-- Alaska and Hawaii insets, so the whole country is on the map.
-- USDA crops as agricultural resources.
-- A county "Specialisation" lens from `districts.json`.
-- A time slider: yearly population (2020 onwards) is already in `cities.json`, and BEA has GDP history.
+This is a fork of [usaciv](https://karpathy.ai/usaciv) by Andrej Karpathy (MIT). The engine, the art system and the
+architecture are his. This project replaces the US datasets with Polish public data and adapts the map to Poland.
+See [NOTICE.md](NOTICE.md) for details.
 
-Forks and experiments are welcome.
+## Data
+
+The data come from Polish public registers and official statistics, Eurostat, the European Commission, UNESCO, NOAA,
+OurAirports and Natural Earth. [NOTICE.md](NOTICE.md) lists every dataset with its publisher and licence.
+`web/data/sources.json` has the address and vintage of each one, and the site shows them in the Almanac.
+
+## Licence
+
+The code is MIT-licensed, original copyright Andrej Karpathy (see [LICENSE](LICENSE)). Changes in this fork are
+copyright Mateusz Bochyński, under the same licence.
+
+The licence covers code only:
+
+- The data belong to their publishers and are used under their terms (see [NOTICE.md](NOTICE.md)).
+- The fields taken from the UNESCO World Heritage List and the Wikipedia quotations in `web/data/places_wiki.json`
+  are under CC BY-SA 4.0.
+- The fonts in `web/fonts/` are under the SIL Open Font License 1.1.
+- The company logos in `web/data/logos/` and the club logos in `web/data/club_logos/` remain the copyright and the
+  trademarks of their owners. Those taken from an owner's website are shown without a licence, only to identify the
+  company or the club. Those taken from Wikimedia Commons keep the licence of their file, which the data records with
+  its author; some are CC BY-SA 4.0 or CC BY 4.0, scaled and saved as PNG. No logo is under the MIT licence, and each
+  is removed on the owner's request: open an issue or contact the author via
+  [mateuszbochynski.com](https://mateuszbochynski.com).
+
+The look is inspired by turn-based 4X strategy games. All glyphs, icons and textures are drawn in code. This project
+is not affiliated with or endorsed by any game publisher.
+
+## Author
+
+Mateusz Bochyński ([mateuszbochynski.com](https://mateuszbochynski.com)), Founder & Creator of [Proposition Studio](https://propositionstudio.com).

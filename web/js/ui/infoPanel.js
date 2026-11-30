@@ -1,125 +1,228 @@
-// Shared building blocks for the city and state panels (both render into #city-panel).
-import { compact, dollars, esc, int, money, pct, yieldValue } from "../format.js";
+import { css } from "../color.js";
+import { compact, dec, esc, int, money, pct, popShort } from "../format.js";
+import { plural, t } from "../i18n.js";
+import { seatKind, shownPopulation } from "../country.js";
+import "../ext/cityView/texts.js";
 import { icon, glyph } from "./icon.js";
+import { afterLeave, growOnce, rememberFocus } from "./motion.js";
+import { dataText, industryName, isPln, levelName, powiatName, signedPct, tOr, voivodeshipName, yieldDesc, yieldName, zl } from "./tx.js";
 
-// Industry → a "district" glyph: SVG icons i-<key> from icons.js; these emoji are only the fallback.
 export const DISTRICT_ICON = {
   agriculture: "🌾", mining: "⛏️", construction: "🏗️", manufacturing: "🏭", wholesale: "📦", retail: "🛍️",
   transportation: "🚢", utilities: "⚡", information: "📡", finance: "🏦", real_estate: "🏘️", professional: "🔬",
   management: "🏢", admin: "🗂️", education: "🎓", health: "🏥", arts: "🎭", accommodation: "🍽️", other: "🔧",
   public_admin: "🏛️",
 };
+const PKD_ICON = {
+  A: "agriculture", B: "mining", C: "manufacturing", D: "utilities", E: "utilities", F: "construction", G: "retail", H: "transportation",
+  I: "accommodation", J: "information", K: "finance", L: "real_estate", M: "professional", N: "admin", O: "public_admin", P: "education",
+  Q: "health", R: "arts", S: "other",
+};
+export const industryIconKey = (k) => PKD_ICON[k] || k;
+
+export const isTown = (c) => c?.tier === "town" && !!c.city;
+
+export function powiatLabel(c) {
+  if (!c) return "";
+  if (c.tier !== "city" || c.powiat_rights) return c.name;
+  return powiatName(c) || c.name;
+}
+
+const SEAT_NOTE = { seat: "cv.powiat.seat", largest: "cv.powiat.largest", gmina: "cv.powiat.gmina" };
+
+export function powiatNote(c) {
+  if (!c || c.tier !== "city") return "";
+  if (c.powiat_rights) return t("cv.powiat.rights");
+  return c.seat_name && powiatLabel(c) !== c.seat_name ? t(SEAT_NOTE[seatKind(c)], { name: c.seat_name }) : "";
+}
+
+export const seatPop = shownPopulation;
 
 const panelEl = () => document.getElementById("city-panel");
+const hasAny = (o) => !!o && Object.values(o).some((v) => v != null);
 
-// Yield tiles; `ranks` (optional) adds "#3 of 49" under each.
+export const yieldText = (y, v) => (isPln(y.unit) ? money(v) : compact(v));
+
 export function yieldGrid(nation, yields, ranks = null, rankOf = 0) {
+  if (!hasAny(yields)) return "";
   return nation.yields
     .map((y) => {
       const v = yields?.[y.key];
       const r = ranks?.[y.key];
-      const label = y.key === "gold" ? "GDP" : y.label;
-      return `<div class="yield-tile" title="${esc(y.label)}${y.key === "gold" ? " (GDP)" : ""}: ${esc(y.description || "")}">
-        <div class="ico" style="color:${esc(y.color)}">${glyph(y, 20)}</div>
-        <div class="val" style="color:${esc(y.color)}">${yieldValue(y, v)}</div>
+      const name = yieldName(y);
+      const label = y.key === "gold" ? t("yield.gdp") : name;
+      return `<div class="yield-tile" title="${esc(name)}${y.key === "gold" ? ` (${esc(t("yield.gdp"))})` : ""}: ${esc(yieldDesc(y))}">
+        <div class="ico">${glyph(y, 20)}</div>
+        <div class="val">${yieldText(y, v)}</div>
         <div class="lbl">${esc(label)}</div>
-        ${r ? `<div class="rank" title="Rank among the ${rankOf} mapped states (1 = largest)">#${r} of ${rankOf}</div>` : ""}</div>`;
+        ${r ? `<div class="rank" title="${esc(t("panel.rankTip", { n: rankOf }))}">${esc(t("panel.rankOf", { r, n: rankOf }))}</div>` : ""}</div>`;
     })
     .join("");
 }
 
-// One "value ▲ US value" row. higherIsGood: true / false / null (neutral).
 export function statRow(ic, fallback, label, v, nv, fmt, higherIsGood) {
   let cmp = "";
   if (v != null && nv != null && nv !== 0) {
     const ratio = v / nv;
     const cls = Math.abs(ratio - 1) < 0.03 || higherIsGood == null ? "" : (higherIsGood ? ratio >= 1 : ratio <= 1) ? "good" : "bad";
-    // Within 3% of the U.S. value reads as level: no arrow, no colour (the colour uses the same band).
     const arrow = Math.abs(ratio - 1) < 0.03 ? "≈" : ratio > 1 ? "▲" : "▼";
-    cmp = `<span class="cmp ${cls}">${arrow} US ${fmt(nv)}</span>`;
+    cmp = `<span class="cmp ${cls}">${arrow} ${esc(t("panel.nation"))} ${fmt(nv)}</span>`;
   }
   return `<div class="stat-row"><span class="sl">${icon(ic, fallback, { size: 14 })}${esc(label)}</span><span><b>${fmt(v)}</b>${cmp}</span></div>`;
 }
 
+const AMENITIES = [
+  ["unemployment", "unemployment", "😐", "stat.unemployment", (x) => pct(x), false],
+  ["median_income", "l-income", "💵", "stat.income", zl, true],
+  ["home_value", "l-home", "🏠", "stat.home", zl, null],
+];
+
 export function amenities(o, n) {
-  return `
-    ${statRow("unemployment", "😐", "Unemployment", o.unemployment, n.unemployment, (x) => pct(x), false)}
-    ${statRow("l-income", "💵", "Median household income", o.median_income, n.median_income, dollars, true)}
-    ${statRow("l-home", "🏠", "Median home value", o.home_value, n.home_value, dollars, null)}
-    ${statRow("l-homeownership", "🔑", "Median gross rent / mo", o.median_rent, n.median_rent, dollars, false)}
-    ${statRow(null, "⚖️", "Rent ÷ income", o.rent_burden, n.rent_burden, (x) => pct(x), false)}`;
+  return AMENITIES.filter(([f]) => o[f] != null)
+    .map(([f, ic, em, key, fmt, good]) => statRow(ic, em, t(key), o[f], n?.[f], fmt, good))
+    .join("");
 }
 
-// Workforce by industry with location quotients vs. the nation ("specialisation"). limit = max rows (0 = all).
+const benchCache = new WeakMap();
+function metricStats(powiats, key, desc) {
+  const vals = powiats.map((c) => c[key]).filter((v) => typeof v === "number" && Number.isFinite(v));
+  if (!vals.length) return null;
+  vals.sort((a, b) => (desc ? b - a : a - b));
+  const mid = Math.floor(vals.length / 2);
+  const median = vals.length % 2 ? vals[mid] : (vals[mid - 1] + vals[mid]) / 2;
+  const rankOf = (v) => {
+    if (typeof v !== "number" || !Number.isFinite(v)) return null;
+    let better = 0;
+    for (const x of vals) if (desc ? x > v : x < v) better++;
+    return better + 1;
+  };
+  return { median, count: vals.length, rankOf };
+}
+
+export function powiatBenchmarks(cities) {
+  if (!Array.isArray(cities) || !cities.length) return { unemployment: null, median_income: null, home_value: null };
+  let b = benchCache.get(cities);
+  if (!b) {
+    const powiats = cities.filter((c) => c?.tier === "city");
+    b = {
+      unemployment: metricStats(powiats, "unemployment", false),
+      median_income: metricStats(powiats, "median_income", true),
+      home_value: metricStats(powiats, "home_value", true),
+    };
+    benchCache.set(cities, b);
+  }
+  return b;
+}
+
+export const WORKFORCE_BAR_MAX = 0.5;
+
 export function industries(o, nation, limit = 0) {
-  const n = nation.nation;
+  const n = nation.nation || {};
   const total = o.employed || 1;
   const nTotal = n.employed || 1;
   let rows = Object.entries(o.jobs || {})
     .filter(([, v]) => v > 0)
     .sort((a, b) => b[1] - a[1]);
   if (limit) rows = rows.slice(0, limit);
-  if (!rows.length) return `<p class="muted">No industry data.</p>`;
-  const maxShare = rows[0][1] / total;
-  return rows
+  if (!rows.length) return "";
+  const list = rows
     .map(([k, v]) => {
       const share = v / total;
       const nShare = (n.jobs?.[k] || 0) / nTotal;
       const lq = nShare > 0 ? share / nShare : 1;
-      const tip = `Share of jobs is ${lq.toFixed(1)}× the national share`;
-      const badge = lq >= 1.3 ? `<span class="lq hi" title="${tip}">×${lq.toFixed(1)}</span>`
-        : lq <= 0.6 ? `<span class="lq lo" title="${tip}">×${lq.toFixed(1)}</span>` : "";
-      return `<div class="ind"><span aria-hidden="true">${icon(`i-${k}`, DISTRICT_ICON[k] || "•")}</span>
-        <span>${esc(nation.industries?.[k] || k)}${badge}</span><span class="n">${compact(v)} · ${pct(share, 0)}</span>
-        <div class="bar"><i style="width:${(share / maxShare) * 100}%;background:${lq >= 1.3 ? "#9fd76a" : "#c9a45c"}"></i></div></div>`;
+      const spec = lq >= 1.35 && share >= 0.03;
+      const x = dec(lq, 1);
+      const tip = `${industryName(nation, k)}: ${compact(v)} (${pct(share, 1)} · ${t("panel.lqTip", { x })})`;
+      const ik = industryIconKey(k);
+      const w = Math.max(0, Math.min(100, (share / WORKFORCE_BAR_MAX) * 100));
+      return `<div class="ind${spec ? " spec" : ""}" title="${esc(tip)}"><span aria-hidden="true">${icon(`i-${ik}`, DISTRICT_ICON[ik] || "•")}</span>
+        <span class="ind-nm">${esc(industryName(nation, k))}</span><span class="n">${esc(pct(share, 1))}</span>
+        <div class="bar"><i style="width:${w.toFixed(1)}%"></i></div></div>`;
     })
     .join("");
+  return `${list}<p class="muted cp-scale-note">${esc(t("panel.jobsScale", { max: "50%" }))}</p>`;
 }
 
 export const gdpRow = (o) =>
   o.gdp != null
-    ? `<div class="stat-row"><span class="sl">${icon("y-gold", "💰", { size: 14 })}GDP${o.gdp_year ? ` (${o.gdp_year})` : ""}</span><span><b>${money(o.gdp)}</b>${
-        o.population ? `<span class="cmp">${money(o.gdp / o.population)} per person</span>` : ""}</span></div>`
+    ? `<div class="stat-row"${o.gdp_estimated ? ` title="${esc(t("stat.gdpEstimated"))}"` : ""}><span class="sl">${icon("y-gold", "💰", { size: 14 })}${esc(t("yield.gdp"))}${o.gdp_year ? ` (${esc(o.gdp_year)})` : ""}</span><span><b>${o.gdp_estimated ? "≈ " : ""}${money(o.gdp)}</b>${
+        o.population ? `<span class="cmp">${money(o.gdp / o.population)} ${esc(t("stat.perPerson"))}</span>` : ""}</span></div>`
     : "";
 
-// " · ▲ 3.4% since 2021" from growth / growth_years (cities and states), compared with the U.S. in the tooltip.
-// Empty when growth is missing (null means "not measured", never zero).
+const dotted = (html) => `<span style="white-space:nowrap;margin-left:6px">${html}</span>`;
+
 export function growthSpan(o, n = null) {
   if (!Number.isFinite(o?.growth)) return "";
   const yrs = Array.isArray(o.growth_years) && o.growth_years.length === 2 ? o.growth_years : null;
-  const p = (g) => `${g >= 0 ? "+" : "−"}${Math.abs(g * 100).toFixed(1)}%`;
-  const period = yrs ? `${yrs[0]}–${yrs[1]}` : "the last few years";
-  const us = Number.isFinite(n?.growth) ? ` (U.S. ${p(n.growth)})` : "";
-  const tip = `Population change ${period}, Census population estimates: ${p(o.growth)}${us}`;
-  const cls = o.growth >= 0 ? "good" : "bad";
-  return ` · <span class="growth ${cls}" title="${esc(tip)}">${o.growth >= 0 ? "▲" : "▼"} ${Math.abs(o.growth * 100).toFixed(1)}%${
-    yrs ? ` <span class="since">since ${yrs[0]}</span>` : ""}</span>`;
+  const period = yrs ? `${yrs[0]}–${yrs[1]}` : t("growth.recent");
+  const nat = Number.isFinite(n?.growth) ? ` (${t("panel.nation")} ${signedPct(n.growth)})` : "";
+  const tip = t("growth.tip", { period, g: signedPct(o.growth) }) + nat;
+  const level = Math.round(Math.abs(o.growth) * 1000) === 0;
+  const cls = level ? "" : o.growth >= 0 ? "good" : "bad";
+  return dotted(`<span class="growth ${cls}" title="${esc(tip)}">${level ? esc(t("growth.flat")) : `${o.growth >= 0 ? "▲" : "▼"} ${dec(Math.abs(o.growth * 100), 1)}%`}${
+    yrs ? ` <span class="since">${esc(t("growth.since", { year: yrs[0] }))}</span>` : ""}</span>`);
 }
 
-export const popLine = (o, extra = "") =>
-  `<div class="cp-pop">${icon("pop", "👥", { size: 16 })} <b>${int(o.population)}</b> people · ${int(o.employed)} employed${extra}</div>`;
+export const popLine = (o, extra = "") => {
+  const lvl = o.level_population ? ` <span class="muted">(${esc(levelName(o.level_population))})</span>` : "";
+  const emp = o.employed != null ? dotted(`${int(o.employed)} ${esc(t("panel.employed"))}`) : "";
+  return `<div class="cp-pop">${icon("pop", "👥", { size: 16 })} <b>${int(o.population)}</b> ${esc(plural(o.population, [t("panel.person.one"), t("panel.person.few"), t("panel.person.many")]))}${lvl}${emp}${extra}</div>`;
+};
 
-/**
- * Fill and show the panel.
- * spec: {kind: "city"|"state", stripe, title, sub, headExtra, sections: [{title, html}], foot, onClose, onPedia, wire(panel)}
- */
+export function cityRows(list, { pop = seatPop } = {}) {
+  return `<div class="city-list">${list
+    .map((c) => {
+      const multi = (c.states || []).length > 1 ? `<span class="muted"> · ${esc(c.states.join("–"))}</span>` : "";
+      return `<button class="city-row" data-city="${esc(c.id)}" title="${esc(dataText(c, "full") || c.name)}">
+        <span class="cr-name">${c.capital ? "★ " : ""}${esc(c.name)}${multi}</span>
+        <span class="cr-pop">${popShort(pop(c))}</span><span class="cr-go" aria-hidden="true">›</span></button>`;
+    })
+    .join("")}</div>`;
+}
+
+export function openCellPanel(ctx) {
+  const { w, cell, list } = ctx;
+  const o = w.raw.owner[cell];
+  const st = o >= 0 ? w.raw.states[o] : null;
+  const gm = w.raw.county[cell] >= 0 ? w.raw.counties[w.raw.county[cell]] : null;
+  showPanel({
+    kind: "cell",
+    kindLabel: t("panel.kind.cell"),
+    stripe: css(w.stateColor[o] || [190, 190, 190]),
+    title: t("cell.title", { n: list.length, cities: plural(list.length, [t("cell.city.one"), t("cell.city.few"), t("cell.city.many")]) }),
+    sub: esc([gm ? t("cell.gmina", { name: gm.name }) : "", st ? t("panel.voivodeship.short", { name: voivodeshipName(st.name) }) : ""].filter(Boolean).join(", ")),
+    sections: [{ title: esc(t("cell.cities")), html: cityRows(list) }],
+    foot: esc(t("cell.foot")),
+    onClose: ctx.onClose,
+    onPedia: ctx.onPedia,
+    wire(panel) {
+      panel.querySelectorAll("[data-city]").forEach((b) => (b.onclick = () => ctx.onCity(list.find((c) => c.id === b.dataset.city))));
+    },
+  });
+}
+
 export function showPanel(spec) {
   const panel = panelEl();
   panel.dataset.kind = spec.kind;
-  panel.setAttribute("aria-label", `${spec.kind === "state" ? "State" : "City"}: ${spec.title}`);
+  const kindLabel = spec.kindLabel ?? t(`panel.kind.${spec.kind}`);
+  panel.setAttribute("aria-label", `${kindLabel}: ${spec.title}`);
   panel.innerHTML = `
     <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="cp-close-pin">
+      <button type="button" class="icon-btn cp-close" aria-label="${esc(t("panel.closeLabel"))}" title="${esc(t("panel.close"))}">${icon("close", "✕", { size: 13 })}</button>
+    </div>
     <div class="cp-head">
       <div class="stripe" style="background:${spec.stripe}"></div>
-      <button class="icon-btn cp-close" aria-label="Close panel (Esc)" title="Close (Esc)">${icon("close", "✕", { size: 13 })}</button>
-      <div class="cp-kind">${spec.kind === "state" ? "State" : "City"}</div>
+      <div class="cp-kind">${esc(kindLabel)}</div>
       <h2 class="cp-name">${spec.titleHtml ?? esc(spec.title)}</h2>
       ${spec.sub ? `<div class="cp-full">${spec.sub}</div>` : ""}
       ${spec.headExtra || ""}
     </div>
-    ${spec.sections.filter(Boolean).map((s) => `<section class="cp-section"><h3>${s.title}</h3>${s.html}</section>`).join("")}
-    <div class="cp-foot">${spec.foot || ""} <a href="#" data-pedia>Almanac ›</a></div>`;
+    ${spec.sections.filter(Boolean).map((s) => `<section class="cp-section">${s.title ? `<h3>${s.title}</h3>` : ""}${s.html}</section>`).join("")}
+    <div class="cp-foot">${spec.foot || ""} <a href="#" data-pedia>${esc(t("panel.almanac"))} ›</a></div>`;
+  if (panel.hidden) giveFocusBack = rememberFocus();
   panel.hidden = false;
+  growOnce(panel);
   panel.scrollTop = 0;
   panel.classList.remove("dragging-sheet");
   panel.style.transform = "";
@@ -132,21 +235,23 @@ export function showPanel(spec) {
   spec.wire?.(panel);
 }
 
+let giveFocusBack = null;
+
 export function hidePanel() {
   const panel = panelEl();
+  const wasOpen = !panel.hidden;
   panel.hidden = true;
-  panel.innerHTML = "";
-  delete panel.dataset.kind;
+  if (wasOpen && panel.contains(document.activeElement)) giveFocusBack?.();
+  giveFocusBack = null;
+  afterLeave(panel, () => { panel.innerHTML = ""; delete panel.dataset.kind; });
   document.body.classList.remove("panel-open");
 }
 
-// Bottom-sheet swipe-down to close (mobile). Installed once.
 export function installSheetSwipe(onClose) {
   const panel = panelEl();
   let start = null;
   panel.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse" || !matchMedia("(max-width: 700px)").matches) return;
-    // Only from the grip/head, or anywhere while the sheet is scrolled to the top.
     const fromHead = e.target.closest(".sheet-grip, .cp-head");
     if (!fromHead && panel.scrollTop > 0) return;
     if (e.target.closest("button, a, input")) return;

@@ -1,78 +1,95 @@
 <!doctype html>
-<html lang="en">
+<html lang="pl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>usaciv — the United States as a strategy game</title>
-  <meta name="description" content="The real United States drawn like a 4X strategy map: hex terrain, cities with yields, lenses and resources, all from public data.">
-  <meta name="theme-color" content="#131e2a">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='31' fill='%23120d06'/%3E%3Ccircle cx='32' cy='32' r='29' fill='%23c9a45c'/%3E%3Ccircle cx='32' cy='32' r='24' fill='%232a4d8f'/%3E%3Cpath fill='%23f8f0d8' d='M32 14l4.9 11.3 12.2 1.1-9.3 8.1 2.8 12-10.6-6.4-10.6 6.4 2.8-12-9.3-8.1 12.2-1.1z'/%3E%3C/svg%3E">
-  <!-- Social cards. Crawlers need absolute URLs: if you host your own copy, change https://karpathy.ai/usaciv/ to its address
-       (og:url, og:image, twitter:image, canonical). og-image.png is a 1200x630 render of the home view. -->
-  <link rel="canonical" href="https://karpathy.ai/usaciv/">
+  <title data-i18n="app.pageTitle">Hexa Poland: interaktywna mapa Polski z danych publicznych</title>
+  <meta name="description" content="Polska jako interaktywna mapa z heksów: 380 powiatów, 2 479 gmin, 52 źródła publiczne. Zarobki, ceny mieszkań, drogi, lasy. Znajdź swój powiat." data-i18n-attr="content:app.description">
+  <meta name="author" content="Mateusz Bochyński">
+  <meta name="theme-color" content="#20303C">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="usaciv">
-  <meta property="og:title" content="The United States as a strategy-game map">
-  <meta property="og:description" content="The real U.S. economy drawn like a 4X strategy map: hex terrain, cities with yields, lenses and resources, all from public data (Census ACS, BEA, NOAA, USGS, EIA).">
-  <meta property="og:url" content="https://karpathy.ai/usaciv/">
-  <meta property="og:image" content="https://karpathy.ai/usaciv/og-image.png">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Hex map of the contiguous United States with city banners, in the style of a strategy game">
-  <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="The United States as a strategy-game map">
-  <meta name="twitter:description" content="The real U.S. economy drawn like a 4X strategy map, from public data.">
-  <meta name="twitter:image" content="https://karpathy.ai/usaciv/og-image.png">
-  <meta name="twitter:image:alt" content="Hex map of the contiguous United States with city banners, in the style of a strategy game">
+  <meta property="og:locale" content="pl_PL">
+  <meta property="og:locale:alternate" content="en_GB">
+  <meta property="og:site_name" content="Hexa Poland">
+  <meta property="og:title" content="Hexa Poland: interaktywna mapa Polski z danych publicznych" data-i18n-attr="content:app.pageTitle">
+  <meta property="og:description" content="Polska jako interaktywna mapa z heksów: 380 powiatów, 2 479 gmin, 52 źródła publiczne. Zarobki, ceny mieszkań, drogi, lasy. Znajdź swój powiat." data-i18n-attr="content:app.description">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Hexa Poland: interaktywna mapa Polski z danych publicznych" data-i18n-attr="content:app.pageTitle">
+  <meta name="twitter:description" content="Polska jako interaktywna mapa z heksów: 380 powiatów, 2 479 gmin, 52 źródła publiczne. Zarobki, ceny mieszkań, drogi, lasy. Znajdź swój powiat." data-i18n-attr="content:app.description">
+  <link rel="preload" as="image" href="data/relief.png" fetchpriority="high">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/roads.css">
+  <link rel="stylesheet" href="css/places.css">
+  <link rel="stylesheet" href="css/motion.css">
+  <link rel="stylesheet" href="css/finance.css">
+  <link rel="stylesheet" href="css/companies.css">
 </head>
 <body>
+  <h1 class="sr-only" data-i18n="app.pageTitle">Hexa Poland: interaktywna mapa Polski z danych publicznych</h1>
   <header id="topbar">
-    <div class="brand" title="United States"><span class="brand-emblem" aria-hidden="true">★</span><span class="brand-text">United States</span></div>
-    <div id="yields" class="yields" aria-label="National yields"></div>
+    <div class="brand" role="img" data-i18n-attr="title:app.tagline;aria-label:app.name">
+      <svg class="brand-mark" viewBox="0 0 115.57 110.5" aria-hidden="true" focusable="false">
+        <polygon class="bm-c" points="57.78,35.31 75.10,45.31 75.10,65.31 57.78,75.31 40.46,65.31 40.46,45.31"/>
+        <polygon class="bm-h" points="97.20,35.31 114.53,45.31 114.53,65.31 97.20,75.31 79.88,65.31 79.88,45.31"/>
+        <polygon class="bm-h" points="77.49,69.46 94.81,79.46 94.81,99.46 77.49,109.46 60.17,99.46 60.17,79.46"/>
+        <polygon class="bm-h" points="38.07,69.46 55.39,79.46 55.39,99.46 38.07,109.46 20.75,99.46 20.75,79.46"/>
+        <polygon class="bm-h" points="18.36,35.31 35.68,45.31 35.68,65.31 18.36,75.31 1.04,65.31 1.04,45.31"/>
+        <polygon class="bm-h" points="38.07,1.04 55.39,11.04 55.39,31.04 38.07,41.04 20.75,31.04 20.75,11.04"/>
+        <polygon class="bm-fw" points="77.49,1.04 94.81,11.04 94.81,21.04 60.17,21.04 60.17,11.04"/>
+        <polygon class="bm-fr" points="60.17,21.04 94.81,21.04 94.81,31.04 77.49,41.04 60.17,31.04"/>
+        <polygon class="bm-fe" points="77.49,1.04 94.81,11.04 94.81,31.04 77.49,41.04 60.17,31.04 60.17,11.04"/>
+      </svg>
+      <span class="brand-text"><b class="brand-hexa">HEXA</b> <span class="brand-poland">POLAND</span></span>
+    </div>
+    <div id="yields" class="yields" data-i18n-attr="aria-label:topbar.yields"></div>
     <div class="spacer"></div>
     <div class="search" role="search">
       <span class="search-ic" aria-hidden="true"></span>
-      <input id="search-input" type="search" placeholder="Search cities &amp; states" autocomplete="off" spellcheck="false"
-        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-results" aria-label="Search cities and states (/ or Ctrl K)">
+      <input id="search-input" type="search" data-i18n-attr="placeholder:search.placeholder;aria-label:search.label" autocomplete="off" spellcheck="false"
+        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-results">
       <kbd class="search-kbd" aria-hidden="true">/</kbd>
     </div>
     <div id="turn" class="turn"></div>
     <div class="tb-buttons">
-      <button id="btn-share" class="btn" aria-haspopup="dialog" aria-expanded="false" aria-label="Share this view" title="Share: copy a link or download an image"></button>
-      <button id="btn-help" class="btn btn-icon" aria-label="Keyboard and mouse help" title="Help (?)"></button>
-      <button id="btn-pedia" class="btn" aria-label="Open the Almanac" title="What every number means and where it comes from"></button>
+      <button id="btn-lang" class="btn btn-icon" data-i18n="lang.other" data-i18n-attr="title:lang.switch;aria-label:lang.switch">EN</button>
+      <button id="btn-share" class="btn" aria-haspopup="dialog" aria-expanded="false" data-i18n-attr="aria-label:topbar.shareLabel;title:topbar.shareTip"></button>
+      <button id="btn-help" class="btn btn-icon" data-i18n-attr="aria-label:topbar.helpLabel;title:topbar.help"></button>
+      <button id="btn-pedia" class="btn" data-i18n-attr="aria-label:topbar.almanacLabel;title:topbar.almanacTip"></button>
     </div>
   </header>
 
-  <canvas id="map" role="img" aria-label="Hex map of the contiguous United States"></canvas>
+  <main><canvas id="map" role="img" data-i18n-attr="aria-label:map.label"></canvas></main>
 
   <div id="tooltip" class="tooltip" hidden></div>
-  <aside id="city-panel" class="panel" hidden role="region" aria-label="Details"></aside>
+  <aside id="city-panel" class="panel" hidden role="region" data-i18n-attr="aria-label:map.details"></aside>
 
   <div id="lens-area">
-    <div id="lens-picker" class="panel lens-picker" hidden role="dialog" aria-label="Choose a lens"></div>
-    <div id="legend" class="panel legend" hidden role="group" aria-label="Lens legend"></div>
-    <div id="lens-dock" class="panel lens-dock" role="toolbar" aria-label="Map lenses">
-      <button id="btn-res" class="lens-btn res-toggle" aria-pressed="true" aria-label="Resources on tiles (R)" title="Show or hide resources on tiles (R)" hidden></button>
+    <div id="lens-picker" class="panel lens-picker" hidden role="dialog" data-i18n-attr="aria-label:lens.choose"></div>
+    <div id="legend" class="panel legend" hidden role="group" data-i18n-attr="aria-label:lens.legend"></div>
+    <div id="lens-dock" class="panel lens-dock" role="toolbar" data-i18n-attr="aria-label:lens.dock">
+      <button id="btn-res" class="lens-btn res-toggle" aria-pressed="true" data-i18n-attr="aria-label:lens.resources;title:lens.resourcesTip" hidden></button>
       <div id="lens-quick" class="lens-quick"></div>
       <button id="btn-lenses" class="lens-btn lens-more" aria-haspopup="dialog" aria-expanded="false" aria-controls="lens-picker"></button>
     </div>
   </div>
 
-  <div id="minimap-wrap" class="panel"><canvas id="minimap" aria-label="Minimap: click to jump" role="img"></canvas></div>
-  <button id="btn-minimap" class="panel minimap-toggle" aria-pressed="false" aria-controls="minimap-wrap" aria-label="Show the minimap"></button>
+  <div id="minimap-wrap" class="panel"><canvas id="minimap" data-i18n-attr="aria-label:minimap.label" role="img"></canvas></div>
+  <button id="btn-minimap" class="panel minimap-toggle" aria-pressed="false" aria-controls="minimap-wrap" data-i18n-attr="aria-label:minimap.show"></button>
 
-  <div id="search-results" class="panel search-results" role="listbox" aria-label="Search results" hidden></div>
-  <div id="share-pop" class="panel share-pop" role="dialog" aria-label="Share" hidden></div>
-  <div id="yield-report" class="panel yield-report" role="dialog" aria-label="National report" tabindex="-1" hidden></div>
+  <div id="search-results" class="panel search-results" role="listbox" data-i18n-attr="aria-label:search.results" hidden></div>
+  <div id="share-pop" class="panel share-pop" role="dialog" data-i18n-attr="aria-label:share.label" hidden></div>
+  <div id="yield-report" class="panel yield-report" role="dialog" data-i18n-attr="aria-label:report.label" tabindex="-1" hidden></div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <div id="announce" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
   <div id="pedia" class="modal" hidden>
-    <div class="modal-card panel" role="dialog" aria-modal="true" aria-label="Almanac">
-      <button class="close icon-btn" data-close aria-label="Close the Almanac">✕</button>
-      <nav id="pedia-nav" aria-label="Almanac pages"></nav>
+    <div class="modal-card panel" role="dialog" aria-modal="true" data-i18n-attr="aria-label:topbar.almanac">
+      <button class="close icon-btn" data-close data-i18n-attr="aria-label:almanac.close">✕</button>
+      <nav id="pedia-nav" data-i18n-attr="aria-label:almanac.pages"></nav>
       <article id="pedia-body"></article>
     </div>
   </div>
@@ -81,7 +98,18 @@
     <div class="help-card panel" role="dialog" aria-modal="true" aria-labelledby="help-title"></div>
   </div>
 
-  <div id="loading">Surveying the land…</div>
+  <p id="legal" class="legal"><span data-i18n="legal.footer">Niezależny, niekomercyjny atlas danych. Inspirowany turowymi grami strategicznymi 4X; cała grafika i kod są oryginalne. Projekt nie jest powiązany z Take-Two Interactive, 2K ani Firaxis Games.</span> <span class="legal-by"><a href="powiaty/" data-i18n="legal.counties" data-i18n-attr="href:legal.countiesHref">Wszystkie powiaty</a> · <a id="legal-privacy" href="#" data-i18n="legal.privacy">Prywatność</a> · <span data-i18n="app.byline">Autor:</span> <a href="https://mateuszbochynski.com" target="_blank" rel="noopener">Mateusz Bochyński</a><span class="legal-role">, Founder &amp; Creator of <a href="https://propositionstudio.com" target="_blank" rel="noopener">Proposition Studio</a></span></span></p>
+
+  <div id="loading" data-i18n="app.loading">Wczytywanie mapy…</div>
+  <noscript>
+    <div class="noscript">
+      <p>Polska jako interaktywna mapa z heksów: 380 powiatów, 2 479 gmin, 52 źródła publiczne. Zarobki, ceny mieszkań, drogi, lasy. Znajdź swój powiat.</p>
+      <p>Mapa wymaga włączonego JavaScriptu. Dane każdego powiatu są też na zwykłych stronach: <a href="powiaty/">wszystkie powiaty</a>.</p>
+      <p lang="en">Explore Poland as an interactive hex map: 380 counties, 2,479 municipalities, 52 public sources. Wages, flat prices, roads, forests. Find your county.</p>
+      <p lang="en">The map needs JavaScript. Every county also has a plain page: <a href="en/counties/">all counties</a>.</p>
+    </div>
+  </noscript>
+  <script type="module" src="js/boot.js"></script>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

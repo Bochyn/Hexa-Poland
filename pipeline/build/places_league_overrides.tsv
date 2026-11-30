@@ -1,0 +1,25 @@
+league_id	club_name	qid	reason	checked	date
+ekstraklasa	Cracovia	Q24074158	football, plwiki Cracovia (piłka nożna), Stadion Cracovii; the list town Katowice is wrong (hockey Cracovia plays at Lodowisko Kowalskiego in Kraków)	two models	2026-11-29
+ekstraklasa	Widzew Łódź	Q244981	football, plwiki Widzew Łódź (piłka nożna), Stadion Widzewa in Łódź	two models	2026-11-29
+ekstraklasa	KGHM Zagłębie Lubin	Q140497	football men's club, Stadion Zagłębia Lubin; Q110459407 is the women's team, Q107645694 the reserve	two models	2026-11-29
+plusliga	Energa Indykpol AZS Olsztyn	none	Wikidata places the club's hall in Iława, so the venue would put an Olsztyn club in the wrong powiat	three models	2026-11-29
+plusliga	Jastrzębie Barkom	none	no volleyball club for Jastrzębie-Zdrój in the data (only GKS Jastrzębie hockey and football)	two models	2026-11-29
+plk	AMW Arka Gdynia	Q740058	men's basketball: label_en Arka Gdynia, plwiki Arka Gdynia (koszykówka), venue Hala Sportowo-Widowiskowa Gdynia; Lotos Gdynia Q3260039 is the women's team (koszykówka kobiet)	two models	2026-11-29
+plk	King Szczecin	Q17515284	only basketball club in Szczecin in the data, label Wilki Morskie Szczecin, venue Enea Arena (coordinates in Szczecin); King is the sponsor name, person may confirm the rename	two models	2026-11-29
+plk	Arriva Lotto Twarde Pierniki Toruń	Q11816616	basketball, plwiki Twarde Pierniki Toruń, venue Arena Toruń; Katarzynki Toruń Q3273071 is the women's team	two models	2026-11-29
+superliga	Corotop Gwardia Opole	none	no handball club in Opole in the data (UNI Opole is volleyball, Odra and Kolejarz are football and speedway)	two models	2026-11-29
+superliga	Energa Bank PBS MMTS Kwidzyn	none	no Kwidzyn club in the data	two models	2026-11-29
+superliga	Industria Kielce	Q1719043	the only handball club in Kielce: label_en PGE VIVE Kielce, plwiki KS Iskra Kielce, venue Hala Legionów in Kielce; the name Industria is not in the data, person may confirm the sponsor name	two models	2026-11-29
+superliga	KGHM Chrobry Głogów	none	only football Chrobry Głogów and its reserve in the data; no handball item	two models	2026-11-29
+superliga	Netland MKS Kalisz	none	only volleyball SSK Calisia and football KKS 1925 in Kalisz; no handball item	two models	2026-11-29
+superliga	PGE Wybrzeże Gdańsk	none	Wybrzeże Gdańsk Q65159787 is speedway; no handball item for Gdańsk	two models	2026-11-29
+superliga	Piotrkowianin Piotrków Trybunalski	none	only football Concordia and Polonia in Piotrków; no handball item	two models	2026-11-29
+superliga	Stal Mielec	none	Stal Mielec item is football; no handball item	two models	2026-11-29
+superliga	WKS Śląsk Wrocław	none	Wrocław items are football, basketball, volleyball; no handball item	two models	2026-11-29
+superliga	Zepter KPR Legionowo	none	only football Legionovia in Legionowo; no handball item	two models	2026-11-29
+ekstraliga	BETARD SPARTA Wrocław	Q3564809	WTS Wrocław, enwiki WTS Sparta Wrocław, venue Stadion Olimpijski we Wrocławiu; the data tags it a generic sports club, so a person must confirm it is the speedway section (no speedway item for Wrocław exists)	two models	2026-11-29
+ekstraliga	STELMET FALUBAZ Zielona Góra	Q136258	speedway (p31 speedway club), label_en Falubaz Zielona Góra, venue Stadion Miejski in Zielona Góra	two models	2026-11-29
+ekstraliga	GEZET STAL Gorzów	Q3496407	speedway, plwiki Stal Gorzów Wielkopolski (żużel), venue Stadion im. Edwarda Jancarza	two models	2026-11-29
+ekstraliga	ORLEN OIL MOTOR Lublin	Q52435203	speedway section, enwiki Motor Lublin (speedway team), plwiki Speedway Lublin, venue Stadion MOSiR Bystrzyca (Lublin)	two models	2026-11-29
+hokej	PODHALE NOWY TARG	Q744467	ice hockey, plwiki Podhale Nowy Targ (hokej na lodzie), venue Miejska Hala Lodowa in Nowy Targ; Q25412984 is the football club	two models	2026-11-29
+superliga	Rebud KPR Ostrovia Ostrów Wielkopolski	none	The only Ostrów club Wikidata has is the speedway club TŻ Ostrovia, typed as a generic sports club; the handball club has no item of its own	three models	2026-11-29

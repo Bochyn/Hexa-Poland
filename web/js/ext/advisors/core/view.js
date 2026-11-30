@@ -1,8 +1,10 @@
-// Layout helpers shared by the advisor views: sections, controls, stat tiles, sources and caveats.
 import { esc, el, fin } from "./util.js";
 import { icon } from "../../../ui/icon.js";
+import { t, lang } from "../../../i18n.js";
+import { dataText } from "../../../ui/tx.js";
+import { sourceLink } from "../../../ui/sourceLink.js";
+import { SLATE_DEEP } from "../../../palette.js";
 
-/** Append a titled section; returns its body element. opts: {title, note, kicker, collapsed, cls} */
 export function section(parent, { title, note = "", kicker = "", cls = "", open = true } = {}) {
   const s = el("section", `adv-sec ${cls}`);
   if (!open) {
@@ -14,15 +16,13 @@ export function section(parent, { title, note = "", kicker = "", cls = "", open 
   return s.querySelector(".adv-sec-body");
 }
 
-/** Headline tiles: [{label, value, sub, color}] → html */
 export function tiles(items) {
-  return `<div class="adv-tiles">${items.map((t) => `<div class="adv-tile"${t.color ? ` style="--tc:${esc(t.color)}"` : ""}>
+  return `<div class="adv-tiles">${items.map((t) => `<div class="adv-tile${t.long ? " long" : ""}"${t.color ? ` style="--tc:${esc(t.color)}"` : ""}>
     <span class="k">${esc(t.label)}</span><b title="${esc(t.value)}">${esc(t.value)}</b>${t.sub ? `<span class="s" title="${esc(t.sub)}">${esc(t.sub)}</span>` : ""}</div>`).join("")}</div>`;
 }
 
-/** A segmented control. options: [{value, label}] */
-export function segmented(parent, { options, value, onChange, label = "" }) {
-  const g = el("div", "adv-seg");
+export function segmented(parent, { options, value, onChange, label = "", wrap = false }) {
+  const g = el("div", wrap ? "adv-seg wrap" : "adv-seg");
   g.setAttribute("role", "group");
   if (label) g.setAttribute("aria-label", label);
   const render = () => {
@@ -41,7 +41,6 @@ export function segmented(parent, { options, value, onChange, label = "" }) {
   return { el: g, set(v) { value = v; render(); }, get value() { return value; } };
 }
 
-/** A labelled <select>. options: [{value, label, group?}] */
 export function selectBox(parent, { options, value, onChange, label = "", cls = "" }) {
   const wrap = el("label", `adv-select ${cls}`);
   const groups = new Map();
@@ -58,14 +57,13 @@ export function selectBox(parent, { options, value, onChange, label = "", cls = 
   return { el: wrap, select: s, set(v) { s.value = v; }, get value() { return s.value; } };
 }
 
-/** Checkbox chips. items: [{key, label, color, icon (html), on, count}] → onChange(Set of on keys) */
 export function chips(parent, { items, onChange, label = "" }) {
   const g = el("div", "adv-chips");
   g.setAttribute("role", "group");
   if (label) g.setAttribute("aria-label", label);
   const on = new Set(items.filter((i) => i.on !== false).map((i) => i.key));
   const render = () => {
-    g.innerHTML = items.map((i) => `<button type="button" class="adv-chip" role="checkbox" aria-checked="${on.has(i.key)}" data-key="${esc(i.key)}" style="--cc:${esc(i.color || "#c9a45c")}">
+    g.innerHTML = items.map((i) => `<button type="button" class="adv-chip" role="checkbox" aria-checked="${on.has(i.key)}" data-key="${esc(i.key)}" style="--cc:${esc(i.color || SLATE_DEEP)}">
       <i aria-hidden="true"></i>${i.icon ? `<span class="ic" aria-hidden="true">${i.icon}</span>` : ""}${esc(i.label)}${i.count != null ? `<span class="n">${esc(i.count)}</span>` : ""}</button>`).join("");
   };
   render();
@@ -73,7 +71,7 @@ export function chips(parent, { items, onChange, label = "" }) {
     const b = e.target.closest("[data-key]");
     if (!b) return;
     const k = b.dataset.key;
-    if (e.altKey || e.metaKey) { on.clear(); on.add(k); } // alt/cmd-click: only this one
+    if (e.altKey || e.metaKey) { on.clear(); on.add(k); }
     else if (on.has(k)) on.delete(k);
     else on.add(k);
     render();
@@ -88,7 +86,6 @@ export function chips(parent, { items, onChange, label = "" }) {
   };
 }
 
-/** "Show on map" lens button (toggles the lens). */
 export function lensButton(app, lensId, label) {
   const lens = app.lensById?.get(lensId);
   if (!lens) return null;
@@ -97,7 +94,7 @@ export function lensButton(app, lensId, label) {
   const sync = () => {
     const on = app.state.lens?.id === lensId;
     b.setAttribute("aria-pressed", String(on));
-    b.innerHTML = `${icon(lens.icon || "layers", lens.emoji || "🗺️", { size: 14 })}<span>${esc(on ? `Showing ${lens.name} lens` : label || `Show ${lens.name} lens on map`)}</span>`;
+    b.innerHTML = `${icon(lens.icon || "layers", lens.emoji || "🗺️", { size: 14 })}<span>${esc(on ? t("adv.v.showing", { name: dataText(lens, "name") }) : label || t("adv.v.show_lens", { name: dataText(lens, "name") }))}</span>`;
   };
   sync();
   b.addEventListener("click", () => {
@@ -108,12 +105,7 @@ export function lensButton(app, lensId, label) {
   return b;
 }
 
-/**
- * "Map colour" picker: a segmented control that colours the map while the view is open (restored on exit by
- * ctx.setLens). options: [{value, label, lens: () => lens id | lens object | null}]. Follows lens changes made
- * elsewhere (the lens dock, L): when the map shows none of the options, no button is pressed.
- */
-export function mapPicker(ctx, parent, { options, value, label = "Map" }) {
+export function mapPicker(ctx, parent, { options, value, label = t("adv.v.map") }) {
   const row = el("div", "adv-mappick");
   row.innerHTML = `<span class="k">${icon("layers", "▤", { size: 13 })}${esc(label)}</span>`;
   const resolve = (o) => {
@@ -126,7 +118,7 @@ export function mapPicker(ctx, parent, { options, value, label = "Map" }) {
     busy = true;
     try { ctx.setLens(resolve(o)); } finally { busy = false; }
   };
-  const seg = segmented(row, { label: `${label} colour`, options, value, onChange: (v) => pick(v) });
+  const seg = segmented(row, { label: t("adv.v.map_colour", { label }), options, value, onChange: (v) => pick(v) });
   const sync = (lens) => {
     const o = options.find((x) => resolve(x) === (lens || null));
     seg.set(o ? o.value : "__none");
@@ -137,28 +129,23 @@ export function mapPicker(ctx, parent, { options, value, label = "Map" }) {
   return {
     el: row,
     get value() { return seg.value; },
-    /** Switch to option v (and colour the map with it). */
     set(v) { seg.set(v); pick(v); },
-    /** Re-apply the current option (e.g. its lens depends on another control). */
     refresh() { if (options.some((o) => o.value === seg.value)) pick(seg.value); },
   };
 }
 
-/** A "Frame on map" button for a selection (handled by the advisors shell: flies to the view's highlight). */
-export const frameBtn = () => `<button type="button" class="adv-mini adv-framebtn" data-frame title="Fly the map to the selection"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/></svg>Frame on map</button>`;
+export const frameBtn = () => `<button type="button" class="adv-mini adv-framebtn" data-frame title="${esc(t("adv.v.frame_tip"))}"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/></svg>${esc(t("adv.v.frame"))}</button>`;
 
-/** Sources and caveats footer. ids: source ids from sources.json; caveats: [string] */
 export function sourcesHtml(data, ids, caveats = []) {
   const list = [...new Set(ids)].map((id) => data.source(id)).filter(Boolean);
   return `<footer class="adv-sources">
-    ${caveats.length ? `<h4>Read with care</h4><ul class="adv-caveats">${caveats.map((c) => `<li>${c}</li>`).join("")}</ul>` : ""}
-    <h4>Sources</h4>
-    <ul>${list.map((s) => `<li><b>${esc(s.title)}</b>, ${esc(s.publisher || "")}${s.vintage ? ` <span class="v">${esc(s.vintage)}</span>` : ""}</li>`).join("")}</ul>
-    <button type="button" class="adv-link" data-pedia="Sources">All sources, files and checksums in the Almanac</button>
+    ${caveats.length ? `<h4>${esc(t("adv.v.care"))}</h4><ul class="adv-caveats">${caveats.map((c) => `<li>${c}</li>`).join("")}</ul>` : ""}
+    <h4>${esc(t("adv.v.sources"))}</h4>
+    <ul>${list.map((s) => `<li><b>${sourceLink(s, dataText(s, "title"))}</b>${lang() === "pl" ? "" : `, ${esc(s.publisher || "")}`}${s.license ? ` <span class="v">${esc(dataText(s, "license"))}</span>` : ""}</li>`).join("")}</ul>
+    <button type="button" class="adv-link" data-pedia="Sources">${esc(t("adv.v.all_sources"))}</button>
   </footer>`;
 }
 
-/** Top-N helper: rows sorted by f desc (or asc), skipping non-finite, optional population floor. */
 export function topBy(rows, f, { n = 10, asc = false, min = 0, pop = (r) => r.v.population } = {}) {
   return rows
     .filter((r) => !min || (pop(r) ?? 0) >= min)

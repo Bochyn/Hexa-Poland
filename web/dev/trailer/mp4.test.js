@@ -1,5 +1,3 @@
-// Self-test for mp4.js: mux a synthetic track, parse it back, check every field the muxer writes.
-// Run from the trailer page ("Self-test" button) or the console: (await import("./trailer/mp4.test.js")).runMp4SelfTest()
 import { muxMp4, parseBoxes, findBox, tracksOf } from "./mp4.js";
 
 export function runMp4SelfTest() {
@@ -44,7 +42,6 @@ export function runMp4SelfTest() {
   const mdat = findBox(top, "mdat");
   const off = findBox(top, "stco").offsets;
   eq("stco → mdat data", off, [mdat.dataStart]);
-  // every sample's bytes sit where the tables say
   let p = off[0], bad = 0;
   samples.forEach((s, i) => {
     const got = bytes.subarray(p, p + sz.sizes[i]);
@@ -53,7 +50,6 @@ export function runMp4SelfTest() {
   });
   eq("sample bytes", bad, 0);
   eq("mdat ends the file", p, bytes.length);
-  // all-keyframe tracks drop stss
   const allKey = parseBoxes(muxMp4({ width: 16, height: 16, timescale: 30, avcC, samples: samples.slice(0, 3).map((s) => ({ ...s, key: true, duration: 1 })) }));
   eq("no stss when all keys", findBox(allKey, "stss"), null);
   let threw = false;
@@ -61,9 +57,8 @@ export function runMp4SelfTest() {
   eq("first sample must be key", threw, true);
   const videoChecks = 21;
 
-  // --- with an AAC track: two traks, an edit list for the priming, interleaved ~1 s chunks -------------------------
-  const asc = Uint8Array.of(0x11, 0x90); // AAC-LC, 48 kHz, stereo
-  const an = 120, skip = 2112, len = an * 1024 - skip - 700; // 120 frames ≈ 2.56 s, less priming and end padding
+  const asc = Uint8Array.of(0x11, 0x90);
+  const an = 120, skip = 2112, len = an * 1024 - skip - 700;
   const aud = [];
   for (let i = 0; i < an; i++) {
     const l = 6 + ((i * 53) % 500);
@@ -97,7 +92,6 @@ export function runMp4SelfTest() {
   chk("audio has no stss", findBox(st, "stss"), null);
   const asz = findBox(st, "stsz");
   chk("audio stsz", asz.sizes, aud.map((s) => s.data.length));
-  // walk both tracks' chunk tables and compare every sample's bytes; the chunks must tile mdat with no gaps
   const mdat2 = findBox(at, "mdat");
   const spans = [];
   let badAV = 0;

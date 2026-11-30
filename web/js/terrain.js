@@ -1,15 +1,13 @@
-// Terrain tables. world.json v2 ships its own `tables` (water / relief / cover); these are the fallbacks used
-// when a field is missing, and the v1 `terrain` codes, which are translated into the v2 arrays.
 import { parseHex } from "./color.js";
+import { MAP } from "./palette.js";
 
-// v1 terrain codes (pipeline/build/world.py before v2). Only used to derive water/relief from old files.
 export const V1_TERRAIN = [
   { id: 0, name: "Ocean", water: 1 }, { id: 1, name: "Coast", water: 2 }, { id: 2, name: "Lake", water: 3 },
   { id: 3, name: "Lowlands" }, { id: 4, name: "Plains" }, { id: 5, name: "High plains" }, { id: 6, name: "Plateau" },
   { id: 7, name: "Hills", relief: 1 }, { id: 8, name: "Mountains", relief: 2 }, { id: 9, name: "Alpine", relief: 3 },
 ];
 
-export const DEFAULT_TABLES = {
+const DEFAULT_TABLES = {
   water: [
     { id: 0, name: "Land" },
     { id: 1, name: "Ocean", color: "#1b4266", rule: "Water deeper than ~200 m, away from land." },
@@ -38,13 +36,16 @@ export const DEFAULT_TABLES = {
   ],
 };
 
-// Cover ids (fixed by the data contract).
 export const COVER = {
   NONE: 0, DECIDUOUS: 1, EVERGREEN: 2, MIXED: 3, SCRUB: 4, GRASS: 5, PASTURE: 6, CROP: 7, WETLAND: 8, URBAN: 9,
   BARREN: 10, ICE: 11,
 };
 
-// Merge the file's tables over the defaults (by id), so a missing colour or name never breaks rendering.
+const PALETTE = {
+  ocean: MAP.sea, coast: MAP.sea, lake: MAP.lake,
+  crop: "#c9b44c", forest: ["#4d7a3a", "#2f5638", "#3f6a3a"], grass: "#8fae56", pasture: "#86a850",
+};
+
 export function resolveTables(tables) {
   const out = {};
   for (const key of ["water", "relief", "cover"]) {
@@ -52,10 +53,13 @@ export function resolveTables(tables) {
     for (const t of tables?.[key] || []) byId.set(t.id, { ...(byId.get(t.id) || {}), ...t });
     out[key] = [...byId.values()].sort((a, b) => a.id - b.id);
   }
+  const water = { 1: PALETTE.ocean, 2: PALETTE.coast, 3: PALETTE.lake };
+  const cover = { 1: PALETTE.forest[0], 2: PALETTE.forest[1], 3: PALETTE.forest[2], 5: PALETTE.grass, 6: PALETTE.pasture, 7: PALETTE.crop };
+  for (const t of out.water) if (water[t.id]) t.color = water[t.id];
+  for (const t of out.cover) if (cover[t.id]) t.color = cover[t.id];
   return out;
 }
 
-// Elevation colour ramp for land without land-cover data (Canada, Mexico, v1 files).
 const ELEV_STOPS = [
   [-100, "#5d8a39"], [250, "#7c9744"], [700, "#a39c58"], [1400, "#b09366"], [2200, "#9a8068"], [3000, "#8c8078"],
   [3800, "#d8dde0"],
@@ -73,6 +77,3 @@ export function elevColor(elev) {
   }
   return ELEV_STOPS[ELEV_STOPS.length - 1][1];
 }
-
-export const OCEAN_DEEP = parseHex("#0d2a47");
-export const OCEAN_DEEP_CSS = "#0d2a47";

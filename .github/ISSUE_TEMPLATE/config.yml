@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Open the map
+    url: https://hexapoland.app/
+    about: The live site
+  - name: Report a security problem privately
+    url: https://github.com/Bochyn/Hexa-Poland/security/policy
+    about: Please do not open a public issue for a security problem

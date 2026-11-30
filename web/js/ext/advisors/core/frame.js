@@ -1,15 +1,3 @@
-// Framing the map around what an advisor is showing.
-//
-// The advisors' dock covers the left ~460 px of the map (the bottom 55% on phones). These helpers work out the part
-// of the screen that is really free (whether or not app.visibleArea() already accounts for docks) and fit world
-// boxes into it:
-//   mapArea(app)                  → {x0, y0, x1, y1} css px of map not under the top bar, docks or a sheet
-//   landBox(app)                  → km bbox of the lower 48 (cached)
-//   frameBox(app, box, opts)      fly so the km box fits the free area (opts: pad, maxScale, ms)
-//   frameNation(app)              the whole country beside the dock
-//   focusPoint(app, x, y, scale)  centre a km point in the free area
-//   hiddenShare(app, box)         0..1: how much of the box is off the free area (at the camera's destination)
-//   frameIfHidden(app, box, k)    frameBox when more than k (default 30%) of the box is hidden
 import { fin } from "./util.js";
 
 const isPhone = () => matchMedia("(max-width: 700px)").matches;
@@ -50,12 +38,10 @@ export function landBox(app) {
   return box;
 }
 
-/** Fly so that the km box fills the free map area (with `pad` css px around it). Returns the target scale. */
 export function frameBox(app, box, { pad = 28, maxScale = 2.4, ms = 750 } = {}) {
   if (!box || !app.fitBounds) return null;
   const a = app.visibleArea?.() || { x0: 0, y0: 0, x1: app.cam.w, y1: app.cam.h };
   const m = mapArea(app);
-  // app.fitBounds() frames inside app.visibleArea(); the extra padding is whatever our free area takes off it.
   return app.fitBounds(box.x0, box.y0, box.x1, box.y1, {
     padLeft: pad + Math.max(0, m.x0 - a.x0), padRight: pad + Math.max(0, a.x1 - m.x1),
     padTop: pad + Math.max(0, m.y0 - a.y0), padBottom: pad + Math.max(0, a.y1 - m.y1),
@@ -63,7 +49,6 @@ export function frameBox(app, box, { pad = 28, maxScale = 2.4, ms = 750 } = {}) 
   });
 }
 
-/** Fly so that km point (x, y) sits in the middle of the free map area at `scale` px/km. */
 export function focusPoint(app, x, y, scale = app.cam.scale) {
   const m = mapArea(app);
   const hw = (m.x1 - m.x0) / 2 / scale, hh = (m.y1 - m.y0) / 2 / scale;
@@ -74,7 +59,6 @@ export function frameNation(app, ms = 750) {
   return frameBox(app, landBox(app), { pad: 16, maxScale: Infinity, ms });
 }
 
-/** Where the camera is heading (its flight's end), or where it is. */
 function destination(cam) {
   const f = cam.flight;
   return f ? { x: f.x1, y: f.y1, s: f.s1 } : { x: cam.x, y: cam.y, s: cam.scale };
@@ -88,7 +72,6 @@ export function hiddenShare(app, box) {
   const bw = Math.max(1e-6, box.x1 - box.x0), bh = Math.max(1e-6, box.y1 - box.y0);
   const iw = Math.max(0, Math.min(box.x1, vx1) - Math.max(box.x0, vx0));
   const ih = Math.max(0, Math.min(box.y1, vy1) - Math.max(box.y0, vy0));
-  // A box much larger than the view counts as hidden too: we want to see all of it.
   return 1 - (iw * ih) / (bw * bh);
 }
 

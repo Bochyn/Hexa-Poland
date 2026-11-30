@@ -1,9 +1,3 @@
-"""Reading/writing interim and web output files.
-
-All writes are atomic (temp file + os.replace), so an interrupted run never
-leaves a truncated JSON file for the next step or the browser to choke on.
-"""
-
 from __future__ import annotations
 
 import json
@@ -16,7 +10,6 @@ from .paths import INTERIM, WEB_DATA
 
 
 def atomic_write_text(path: Path, text: str) -> None:
-    """Write `text` to `path` via a sibling temp file and os.replace."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
@@ -28,7 +21,6 @@ def atomic_write_text(path: Path, text: str) -> None:
 
 
 def save_interim(name: str, data: dict, *, vintage: str | None = None) -> None:
-    """Save data/interim/<name>.json. A "_files" key (raw files used) is stored as payload["files"]."""
     data = dict(data)
     files = data.pop("_files", None)
     payload = {

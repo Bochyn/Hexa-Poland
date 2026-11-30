@@ -1,4 +1,6 @@
-// Minimap: a pre-rendered thumbnail of the current colours + the camera's view box.
+import { MAP } from "../palette.js";
+import { neighboursFor } from "../render/neighbours.js";
+
 export class Minimap {
   constructor(canvas, world, camera, onJump) {
     this.canvas = canvas;
@@ -29,13 +31,26 @@ export class Minimap {
   }
 
   rebuild() {
-    const g = this.w.grid;
+    const g = this.w.grid, owner = this.w.raw.owner;
     const ctx = this.base.getContext("2d");
     const k = this.k * this.dpr;
-    ctx.fillStyle = "#0d2a47";
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = MAP.sea;
     ctx.fillRect(0, 0, this.base.width, this.base.height);
+    const N = neighboursFor(this.w);
+    ctx.fillStyle = MAP.fog;
+    ctx.save();
+    ctx.scale(k, k);
+    if (N.data) {
+      for (const p of N.fills) ctx.fill(p, "evenodd");
+      ctx.fillStyle = MAP.sea;
+      ctx.fill(N.lakes, "evenodd");
+    } else ctx.fill(N.foreignHexes);
+    ctx.restore();
     const cw = g.W * k + 1, ch = g.H * k + 1;
+    const lakes = new Set(N.lakeCells);
     for (let i = 0; i < g.size; i++) {
+      if (owner[i] < 0 && !lakes.has(i)) continue;
       ctx.fillStyle = this.w.colors[i];
       ctx.fillRect((g.cx(i) - g.W / 2) * k, (g.cy(i) - g.H / 2) * k, cw, ch);
     }
@@ -43,7 +58,6 @@ export class Minimap {
     this.draw();
   }
 
-  // Called every map frame: repaints only when the view box moved (or rebuild() changed the thumbnail).
   draw() {
     const v = this.cam.view();
     const sig = `${v.x0},${v.y0},${v.x1},${v.y1}`;
@@ -53,8 +67,10 @@ export class Minimap {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(this.base, 0, 0);
     const k = this.k * this.dpr;
-    ctx.strokeStyle = "#ffe9a8";
-    ctx.lineWidth = 1.5 * this.dpr;
-    ctx.strokeRect(v.x0 * k, v.y0 * k, (v.x1 - v.x0) * k, (v.y1 - v.y0) * k);
+    for (const [color, width] of [[MAP.viewHalo, 3.5], [MAP.view, 1.5]]) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width * this.dpr;
+      ctx.strokeRect(v.x0 * k, v.y0 * k, (v.x1 - v.x0) * k, (v.y1 - v.y0) * k);
+    }
   }
 }

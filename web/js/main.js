@@ -1,24 +1,33 @@
 import { Camera } from "./camera.js";
-import { prepareWorld, applyLens, stateIndex } from "./world.js";
+import { slugify } from "./slug.js";
+import { prepareWorld, applyLens, stateIndex, LABEL_FONT } from "./world.js";
 import * as mapRender from "./render/map.js";
-import { drawBanners } from "./render/banners.js";
+import { drawBanners, stillBanners } from "./render/banners.js";
 import { renderTopbar } from "./ui/topbar.js";
 import { showCellTooltip, showCityTooltip, showHtmlTooltip, hideTooltip } from "./ui/tooltip.js";
-import { initLensDock, formatLensValue, lensValueAt } from "./ui/lenses.js";
+import { initBordersSwitch } from "./ui/borders.js";
+import { initLensDock, formatLensValue, lensName, lensValueAt, lensAreaCells } from "./ui/lenses.js";
 import { openCityPanel, closeCityPanel } from "./ui/cityPanel.js";
 import { openStatePanel } from "./ui/statePanel.js";
-import { installSheetSwipe } from "./ui/infoPanel.js";
+import { installSheetSwipe, openCellPanel, powiatLabel, seatPop } from "./ui/infoPanel.js";
+import { voivodeshipName } from "./ui/tx.js";
 import { initPedia } from "./ui/pedia.js";
 import { initYieldReports } from "./ui/yieldReport.js";
 import { Minimap } from "./ui/minimap.js";
 import { icon } from "./ui/icon.js";
 import { initSearch } from "./app/search.js";
 import { createEmitter, createHashState, createModes, createUi, createMapToggles } from "./app/api.js";
+import { DOUBLE_MS, TAP_GUARD_MS, GESTURE_RENDER_MS, TOUCH_PLATE_PAD, tapPlan, leftTapSpot, touchReach, nearestRect, staticRenderDue, coverShare } from "./gesture.js";
 import { drawHighlight, drawOverlays, invalidateHighlight, highlightBounds } from "./render/overlays.js";
-import { resourceFilterSig, layerActive, layerError, Z as LAYER_Z } from "./render/map.js";
+import { resourceFilterSig, layerActive, layerError, indexResourceHits, findResourceHit, Z as LAYER_Z } from "./render/map.js";
 import { installExtensions } from "./ext/index.js";
-import { initShare } from "./app/share.js";
+import { initShare, openCountyCard, countyCells } from "./app/share.js";
+import { initFinder } from "./app/finder.js";
+import { installActions, noteSource, emitAction } from "./app/actions.js";
 import { initHelp } from "./app/help.js";
+import { t } from "./i18n.js";
+import { motionMs, easeOut } from "./palette.js";
+import { selectionBusy } from "./render/fade.js";
 
 const { drawStatic, drawOverlay, OCEAN_BG } = mapRender;
 
@@ -33,45 +42,55 @@ async function loadJSON(name, optional = false) {
   }
 }
 
-// Optional data files (docs/DATA_CONTRACTS.md). Small map-layer files are fetched right after the first frame; the
-// others only when something asks for them (app.loadData(name)). A missing file (404) loads as null.
-const EAGER_DATA = ["infrastructure", "military", "wonders", "trade"];
+const EAGER_DATA = ["roads", "infrastructure", "military", "wonders"];
 const DATA_NAME = /^[a-z0-9_-]+$/;
 
-// render/snapshot.js draws a whole view into any canvas; optional, with a local fallback.
 const snapshotModule = import("./render/snapshot.js").catch(() => null);
 
-const PANEL_W = 394; // city panel width + margins (css #city-panel)
-const TOPBAR_H = 40;
-const CACHE_MARGIN = 160; // css px of map rendered beyond each edge of the viewport, so short pans are a blit
-const PAN_LEAD = 0.6; // a pan that runs off the cache re-renders it shifted this share of the margin ahead
-const DOUBLE_MS = 260;
-const SELECT_ANIM_MS = 33; // ~30 fps while a state's border highlight animates
+const PANEL_W = 394;
+const TOPBAR_H = 56;
+const CACHE_MARGIN = matchMedia("(pointer: coarse)").matches ? 80 : 160;
+const PAN_LEAD = 0.6;
+const RELIEF_WAIT_MS = 4000;
+const FONT_WAIT_MS = 1500;
+const SELECT_ANIM_MS = 33;
 const isMobile = () => matchMedia("(max-width: 700px)").matches;
 
 async function main() {
-  const [world, cities, nation, lenses, sources, resources, statesData] = await Promise.all([
+  const labelFace = document.fonts?.load ? document.fonts.load(`100px ${LABEL_FONT}`, "AŁ").catch(() => null) : null;
+  const [world, cities, nation, lenses, sources, resources, statesData, neighbours] = await Promise.all([
     loadJSON("world"), loadJSON("cities"), loadJSON("nation"),
     loadJSON("lenses", true), loadJSON("sources", true), loadJSON("resources", true), loadJSON("states", true),
+    loadJSON("neighbours", true),
   ]);
+  await Promise.race([labelFace, new Promise((r) => setTimeout(r, FONT_WAIT_MS))]);
   const lensFile = lenses && Array.isArray(lenses.lenses) ? lenses : { vintage: "", groups: [], lenses: [] };
   const w = prepareWorld(world, cities, { resources });
+  w.neighbours = neighbours;
+  w.citiesByCell = new Map();
+  for (const c of cities) {
+    if (c.cell == null) continue;
+    if (!w.citiesByCell.has(c.cell)) w.citiesByCell.set(c.cell, []);
+    w.citiesByCell.get(c.cell).push(c);
+  }
+  for (const list of w.citiesByCell.values()) list.sort((a, b) => (seatPop(b) || 0) - (seatPop(a) || 0));
   const state = {
-    cities, lens: null, band: null, hoverCell: -1, selectedCity: null, selectedState: null, showResources: !!w.resources,
-    highlight: null, // {cells?, cities?, states?, resources?, dimOthers?, color?} (render/overlays.js)
-    resourceFilter: null, // {types?: Set<typeId>, minValue?: number}
+    cities, lens: null, band: null, hoverCell: -1, selectedCity: null, selectedState: null, selectedCell: null, showResources: !!w.resources,
+    highlight: null,
+    resourceFilter: null,
+    borders: "voivodeship",
+    bannerMemo: { hold: false },
   };
   const states = Array.isArray(statesData) ? statesData : null;
   const lensById = new Map(lensFile.lenses.map((l) => [l.id, l]));
   const cityById = new Map(cities.map((c) => [c.id, c]));
-  const overlays = []; // app.registerOverlay(), sorted by z
-  const staticLayers = []; // app.registerStaticLayer(), sorted by z (stable): drawn inside the cached static map
+  const overlays = [];
+  const staticLayers = [];
   const events = createEmitter();
   const panelEl = document.getElementById("city-panel");
-  // The extension API object; filled in under "extension API" below, before anything can run against it.
   const app = {};
   const modes = createModes(app);
-  events.on("mode", () => hideTooltip()); // a stale tooltip must not float over a mode's panels
+  events.on("mode", () => hideTooltip());
   let ui = null;
   const snapshot = await snapshotModule;
 
@@ -82,13 +101,16 @@ async function main() {
   let hits = [];
   let queued = false;
   let userMoved = false;
-  let gestureZoom = false; // a two-finger pinch is in progress: keep blitting the scaled cache, render at the end
-  let dockFramed = false; // the camera was framed for open docks (onDocksChanged) and the user has not moved it since
+  let booted = false;
+  let gestureZoom = false;
+  let dockFramed = false;
   let lastFrame = 0;
+  let lastStaticAt = 0;
+  let pinchRetry = 0;
   let animTimer = 0;
   let lastCamSig = "";
   let lastUrlCamSig = "";
-  const perf = { static: [], frame: [], warm: [] }; // ms per static render / frame / idle warm-up strip
+  const perf = { static: [], frame: [], warm: [] };
 
   const minimap = new Minimap(document.getElementById("minimap"), w, cam, (x, y) => {
     userMoved = true;
@@ -96,16 +118,14 @@ async function main() {
     requestDraw();
     url.schedule();
   });
-  const pedia = initPedia({ world, nation, lenses: lensFile, sources: sources || [], w, resources, states });
+  const pedia = initPedia({ world, nation, lenses: lensFile, sources: sources || [], w, resources, states, onReport: (key) => reports.open(key) });
   const help = initHelp();
 
-  // --- static layer cache ----------------------------------------------------------------------------------------
-  // Tiles, glyphs, rivers, borders, labels and resources are rendered into an offscreen canvas covering the view
-  // plus a margin. Panning blits it; zooming blits it scaled and re-renders once the camera settles.
-  const cache = { cv: document.createElement("canvas"), key: null, vp: null, hits: { resources: [] } };
-  const cctx = cache.cv.getContext("2d");
-  // Each registered layer's id, visibility and own sig() are part of the key, so toggling or restyling a layer
-  // re-renders the cache (and nothing else does).
+  const cache = { cv: document.createElement("canvas"), key: null, base: null, vp: null, hits: { resources: [] }, lens: null };
+  let cctx = cache.cv.getContext("2d");
+  const spare = { cv: null, ctx: null };
+  let lensFade = null;
+  const lensFadeBusy = (now = performance.now()) => !!lensFade && now - lensFade.t0 < lensFade.ms;
   const layersSig = () => staticLayers.map((l) => {
     let vis = 1, sig = "";
     try {
@@ -116,14 +136,22 @@ async function main() {
     }
     return `${l.id}:${vis}:${sig}`;
   }).join(";");
-  const cacheKey = () =>
-    `${state.lens?.id ?? "terrain"}|${state.band ? state.band.join(",") : ""}|${state.showResources ? 1 : 0}|${dpr}|${cam.w}x${cam.h}` +
-    `|${state.selectedCity?.id ?? ""}|${resourceFilterSig(state.resourceFilter)}|${layersSig()}`;
+  const bordersKey = () => (state.borders === "powiat" && w.powiatEdges ? "p" : "v");
+  const cacheKey = (layers = true) =>
+    `${state.lens?.id ?? "terrain"}|${state.band ? state.band.join(",") : ""}|${state.showResources ? 1 : 0}|${bordersKey()}|${dpr}|${cam.w}x${cam.h}` +
+    `|${state.selectedCity?.id ?? ""}|${resourceFilterSig(state.resourceFilter)}|${layers ? layersSig() : ""}`;
 
-  // lead: [-1|0|1, -1|0|1], the direction a pan ran off the cache; the new cache reaches further that way (and less
-  // the other way, same size), so a steady pan re-renders less often.
   function renderStatic(lead = null) {
     const t0 = performance.now();
+    const lensId = state.lens?.id ?? "terrain";
+    const fadeMs = motionMs("mid");
+    if (cache.vp && cache.lens !== lensId && fadeMs > 0 && !document.hidden) {
+      if (!spare.cv) { spare.cv = document.createElement("canvas"); spare.ctx = spare.cv.getContext("2d"); }
+      [cache.cv, spare.cv] = [spare.cv, cache.cv];
+      [cctx, spare.ctx] = [spare.ctx, cctx];
+      lensFade = { cv: spare.cv, vp: cache.vp, t0, ms: fadeMs, fresh: true };
+    } else if (cache.lens !== lensId) lensFade = null;
+    cache.lens = lensId;
     const s = cam.scale;
     const v = cam.view();
     const m = CACHE_MARGIN / s;
@@ -140,24 +168,27 @@ async function main() {
     const hitsOut = {};
     drawStatic(cctx, vp, w, {
       lens: state.lens, showResources: state.showResources, resourceFilter: state.resourceFilter, selectedCity: state.selectedCity, hits: hitsOut,
+      borders: state.borders,
       layers: staticLayers, app,
     });
-    cache.hits = { resources: hitsOut.resources || [] };
+    cache.hits = indexResourceHits(w.grid, hitsOut.resources || []);
     cache.vp = vp;
     cache.key = cacheKey();
-    record(perf.static, performance.now() - t0);
+    cache.base = cacheKey(false);
+    if (lensFade?.fresh) { lensFade.fresh = false; lensFade.t0 = performance.now(); }
+    lastStaticAt = performance.now();
+    record(perf.static, lastStaticAt - t0);
   }
 
-  // --- sprite warm-up ----------------------------------------------------------------------------------------
-  // The first render at a new zoom paints that zoom's terrain and city sprites (150-300 ms when zoomed in). Once the
-  // view settles, idle time paints them for the next zoom step in and out, a strip at a time, so a wheel notch or a
-  // +/- key lands on warm caches. Any camera move, lens or toggle change abandons the remaining work.
-  const WARM_STEPS = [1.25, 0.8]; // ~one wheel notch (e^±0.22) and one sprite bucket (2^±0.25) in, then out
+  const WARM_STEPS = [1.25, 0.8];
   const WARM_STRIPS = 6;
   const warm = { cv: null, ctx: null, handle: 0, jobs: [], sig: "" };
   const idle = typeof requestIdleCallback === "function"
     ? (fn) => requestIdleCallback(fn, { timeout: 2000 })
-    : (fn) => setTimeout(() => fn({ timeRemaining: () => 12, didTimeout: false }), 250);
+    : (fn) => setTimeout(() => {
+        const end = performance.now() + 12;
+        fn({ timeRemaining: () => Math.max(0, end - performance.now()), didTimeout: false });
+      }, 250);
   const cancelIdle = typeof cancelIdleCallback === "function" ? cancelIdleCallback : clearTimeout;
   const warmSig = () => `${cam.x},${cam.y},${cam.scale}|${cacheKey()}`;
   function scheduleWarm() {
@@ -170,7 +201,7 @@ async function main() {
     const cx = (v.x0 + v.x1) / 2, cy = (v.y0 + v.y1) / 2;
     for (const f of WARM_STEPS) {
       const s = cam.clampScale(cam.scale * f);
-      if (Math.abs(s / cam.scale - 1) < 0.05) continue; // at a zoom limit
+      if (Math.abs(s / cam.scale - 1) < 0.05) continue;
       const hw = (cam.w / 2 + CACHE_MARGIN) / s, hh = (cam.h / 2 + CACHE_MARGIN) / s;
       const y0 = cy - hh, sh = (2 * hh) / WARM_STRIPS;
       for (let k = 0; k < WARM_STRIPS; k++) {
@@ -184,7 +215,7 @@ async function main() {
     if (document.hidden || cam.moving || gestureZoom || warm.sig !== warmSig()) { warm.jobs = []; return; }
     if (!warm.cv) {
       warm.cv = document.createElement("canvas");
-      warm.cv.width = warm.cv.height = 8; // stamps land off-canvas; only the sprite caches get painted
+      warm.cv.width = warm.cv.height = 8;
       warm.ctx = warm.cv.getContext("2d");
     }
     do {
@@ -207,21 +238,23 @@ async function main() {
   }
 
   function draw(moving) {
+    if (!w.colors) return;
     const t0 = performance.now();
     const v = cam.view();
     const c = cache.vp;
-    const sameKey = c && cache.key === cacheKey();
+    const dragging = !!(drag && drag.moved);
+    const settling = moving || gestureZoom || dragging;
+    const sameKey = c && (settling ? cache.base === cacheKey(false) : cache.key === cacheKey());
     const covers = sameKey && v.x0 >= c.x0 && v.y0 >= c.y0 && v.x1 <= c.x1 && v.y1 <= c.y1;
     const ratio = c ? cam.scale / c.s : 1;
-    // Re-render when the cache misses the view, when the zoom has settled, or when a zoom-in gets too blurry.
-    // A pinch counts as moving: the scale changes every pointer event, and re-rendering each one would stall.
-    const settling = moving || gestureZoom;
-    if (!covers || (!settling && Math.abs(ratio - 1) > 1e-3) || ratio > 2) {
-      // A pure pan (same layer, same zoom) that ran off an edge: lead the new cache in that direction.
+    const stale = !covers || (!settling && Math.abs(ratio - 1) > 1e-3) || ratio > 2;
+    if (stale && staticRenderDue({ gesture: gestureZoom, hasCache: !!c, keyMatches: sameKey, now: t0, lastRender: lastStaticAt, cover: c ? coverShare(v, c) : 0, ratio })) {
       const pan = sameKey && cam.scale === c.s && !gestureZoom
         ? [v.x0 < c.x0 ? -1 : v.x1 > c.x1 ? 1 : 0, v.y0 < c.y0 ? -1 : v.y1 > c.y1 ? 1 : 0] : null;
       renderStatic(pan);
       if (!settling) scheduleWarm();
+    } else if (stale && gestureZoom && t0 - lastStaticAt < GESTURE_RENDER_MS && !pinchRetry) {
+      pinchRetry = setTimeout(() => { pinchRetry = 0; requestDraw(); }, GESTURE_RENDER_MS - (t0 - lastStaticAt));
     }
 
     const vp = cache.vp;
@@ -233,16 +266,23 @@ async function main() {
     ctx.imageSmoothingEnabled = true;
     const [dx, dy] = cam.toScreen(vp.x0, vp.y0);
     ctx.drawImage(cache.cv, dx, dy, vp.cssW * k, vp.cssH * k);
+    if (lensFade) {
+      const p = (performance.now() - lensFade.t0) / lensFade.ms;
+      if (p >= 1) { spare.cv.width = spare.cv.height = 0; lensFade = null; }
+      else {
+        const f = lensFade, fk = cam.scale / f.vp.s, [fx, fy] = cam.toScreen(f.vp.x0, f.vp.y0);
+        ctx.globalAlpha = 1 - easeOut(p);
+        ctx.drawImage(f.cv, fx, fy, f.vp.cssW * fk, f.vp.cssH * fk);
+        ctx.globalAlpha = 1;
+      }
+    }
 
     const s = cam.scale;
     ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * (cam.w / 2 - cam.x * s), dpr * (cam.h / 2 - cam.y * s));
     drawOverlay(ctx, cam, w, state);
-    if (state.highlight) drawHighlight(ctx, cam, w, state, { resourceHits: cache.hits.resources, items: resources?.items, cityById });
+    if (state.highlight) drawHighlight(ctx, cam, w, state, { resourceHits: cache.hits.resources, resourceMap: cache.hits.resourceMap, items: resources?.items, cityById });
     if (overlays.length) drawOverlays(ctx, cam, overlays, app, { dpr, zMax: 100 });
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // Plates of cities beside an open dock stay clear of it (desktop docks only; phones use a bottom sheet).
-    const d = isMobile() ? null : dockState();
-    state.bannerBounds = d && d.open ? { x0: d.l, x1: cam.w - d.r } : null;
     hits = drawBanners(ctx, cam, w, state, nation.yields, nation);
     if (overlays.length) drawOverlays(ctx, cam, overlays, app, { dpr, zMin: 100 });
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -261,21 +301,17 @@ async function main() {
       lastCamSig = camSig;
       emitCamera();
     }
-    // The link follows a flight's destination (written right away), and otherwise the camera itself, debounced so
-    // it catches up once a pan or zoom settles. Re-scheduling on every flight frame would hold it back until landing.
     const f = cam.flight;
     const urlCamSig = f ? `f${f.x1},${f.y1},${f.s1}` : camSig;
     if (urlCamSig !== lastUrlCamSig) {
       lastUrlCamSig = urlCamSig;
       url.schedule();
     }
-    if (moving) requestDraw();
+    if (moving || lensFadeBusy(now) || selectionBusy(now)) requestDraw();
     else if (selectionAnimates() && !document.hidden && !animTimer) {
-      // Keep the selected state's border highlight animating, at a gentle frame rate.
       animTimer = setTimeout(() => { animTimer = 0; requestDraw(); }, SELECT_ANIM_MS);
     }
   }
-  // render/map.js says whether the selected state's border pulses (off with prefers-reduced-motion).
   function selectionAnimates() {
     if (typeof mapRender.isAnimating === "function") return !!mapRender.isAnimating(state);
     return state.selectedState != null && !matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -287,10 +323,7 @@ async function main() {
     }
   }
 
-  // --- view ----------------------------------------------------------------------------------------------------
-  // Home view: the land's bounding box framed in the visible area (below the top bar, above the mobile dock), with
-  // extra room left and right so the coastal city banners (~120 px, centred on the city) are not clipped.
-  const HOME_M = 190; // fallback frame if the world has no owned cells: world.json margin is 200 km
+  const HOME_M = 190;
   const HOME_PAD_X = 92;
   const HOME_PAD_Y = 26;
   const landBox = (() => {
@@ -307,35 +340,29 @@ async function main() {
     if (!Number.isFinite(x0)) return { x0: HOME_M, y0: HOME_M, x1: world.width - HOME_M, y1: world.height - HOME_M };
     return { x0: x0 - g.R, y0: y0 - g.R, x1: x1 + g.R, y1: y1 + g.R };
   })();
-  // Portrait phones: the whole country would be a thin strip between big bands of fog, so start closer in.
   const isPortraitPhone = () => cam.w <= 700 && cam.h > cam.w * 1.15;
-  const PORTRAIT_ZOOM = 1.3; // the country fills the width (Maine and Washington crop a little; banners stay on screen)
-  // The scale that frames the whole land in the visible area (URL zoom levels are relative to it).
+  const PORTRAIT_ZOOM = 1;
   const fitIn = (a, padFrac = 0.1) => {
     const padX = Math.min(HOME_PAD_X, (a.x1 - a.x0) * padFrac);
     const s = Math.min((a.x1 - a.x0 - 2 * padX) / (landBox.x1 - landBox.x0), (a.y1 - a.y0 - 2 * HOME_PAD_Y) / (landBox.y1 - landBox.y0));
     return s > 0 && Number.isFinite(s) ? s : cam.scale || 1;
   };
   const fitScale = () => fitIn(visibleArea(false, false));
-  // The furthest zoom-out allowed: a bit beyond the home view, and always far enough that the whole country fits
-  // beside open docks (an advisor dashboard at 1024 px leaves only ~560 px of map).
   function updateMinScale(fs = fitScale()) {
     const base = fs * (isPortraitPhone() ? 0.9 : 0.6);
     const d = dockState();
     const docked = d.open ? fitIn(visibleArea(false, d), 0.08) * 0.9 : Infinity;
     cam.minScale = Math.min(base, docked);
   }
-  // Centre and scale of the home view.
   function homeView() {
     const fs = fitScale();
     const s = isPortraitPhone() ? fs * PORTRAIT_ZOOM : fs;
     const a = visibleArea(false, false);
     const cx = (landBox.x0 + landBox.x1) / 2, cy = (landBox.y0 + landBox.y1) / 2;
-    // Put the land's centre in the middle of the visible area, not of the whole canvas.
     return { x: cx - ((a.x0 + a.x1) / 2 - cam.w / 2) / s, y: cy - ((a.y0 + a.y1) / 2 - cam.h / 2) / s, s, fs };
   }
   function home() {
-    if (!(cam.w > 160 && cam.h > 160)) return false; // hidden or still being laid out
+    if (!(cam.w > 160 && cam.h > 160)) return false;
     const h = homeView();
     cam.stop();
     cam.scale = h.s;
@@ -347,12 +374,11 @@ async function main() {
   }
 
   function resize() {
-    dpr = window.devicePixelRatio || 1;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
     const cw = Math.max(1, innerWidth), ch = Math.max(1, innerHeight);
     canvas.width = Math.round(cw * dpr);
     canvas.height = Math.round(ch * dpr);
     cam.resize(cw, ch);
-    // Keep refitting until the user has moved the map (the first layout may be tiny or hidden).
     if (!userMoved || !(cam.scale > 0)) home();
     else updateMinScale();
     requestDraw();
@@ -366,21 +392,12 @@ async function main() {
     url.schedule();
   }
 
-  // The part of the screen not covered by the top bar, the docks (app.ui.dock) and an open panel / bottom sheet
-  // (css px). Open docks always count (an extension's dashboard covers the map whether or not a panel is open);
-  // only the home fit calls visibleArea(false, false), so URL zoom levels stay comparable.
   const panelShown = () => !!panelEl && !panelEl.hidden;
   const NO_DOCKS = { l: 0, r: 0, open: false };
   const dockState = () => (ui
     ? { l: ui.dockWidth("left") || 0, r: ui.dockWidth("right") || 0, open: !!(ui.isDockOpen("left") || ui.isDockOpen("right")) }
     : NO_DOCKS);
 
-  // Docks opening, closing or changing width change the usable map area. Unless something is already flying the
-  // camera (an extension framing its own view right after docking), keep the map readable:
-  //  * from the home view (or a view this function framed), fit the whole land into what is left, and go back home
-  //    when the last dock closes;
-  //  * otherwise keep whatever was in the middle of the usable area in the middle (on phones this lifts the map
-  //    above the bottom sheet).
   let lastDocks = NO_DOCKS;
   function onDocksChanged() {
     const prevD = lastDocks, now = dockState();
@@ -414,7 +431,6 @@ async function main() {
     }
     requestDraw();
   }
-  // `docks`: true = the docks as they are now, false = none, or a dockState()-shaped object.
   function visibleArea(panelOpen = panelShown(), docks = true) {
     const d = docks === true ? dockState() : docks || NO_DOCKS;
     if (isMobile()) {
@@ -426,7 +442,6 @@ async function main() {
     return { x0: Math.min(dl, x1 - 100), y0: TOPBAR_H, x1, y1: cam.h };
   }
 
-  // Fly so that world point (x, y) lands in the middle of the visible area at scale s.
   function flyToVisible(x, y, s, ms = 750) {
     updateMinScale();
     s = cam.clampScale(s);
@@ -462,7 +477,6 @@ async function main() {
     return box;
   }
 
-  // Frame a km rectangle in the visible area, with extra css-px padding on each side. Returns the target scale.
   function fitBounds(x0, y0, x1, y1, { padLeft = 24, padRight = 24, padTop = 24, padBottom = 24, maxScale = cam.maxScale, ms = 750 } = {}) {
     hideTooltip();
     updateMinScale();
@@ -480,16 +494,28 @@ async function main() {
     return s;
   }
 
+  function frameCounty(city) {
+    const g = w.grid, cells = countyCells(w.raw, isTownCity(city) || city.id);
+    if (!cells.length) return focusCity(city);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const i of cells) {
+      x0 = Math.min(x0, g.cx(i) - g.R); x1 = Math.max(x1, g.cx(i) + g.R);
+      y0 = Math.min(y0, g.cy(i) - g.R); y1 = Math.max(y1, g.cy(i) + g.R);
+    }
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, hw = Math.max((x1 - x0) / 2, 25), hh = Math.max((y1 - y0) / 2, 25);
+    fitBounds(cx - hw, cy - hh, cx + hw, cy + hh, { padTop: 48, maxScale: 6, ms: 650 });
+  }
+  const isTownCity = (c) => (c.tier === "town" ? c.city : null);
+
   function focusState(idx) {
     const b = stateBox(idx);
     if (!b) return;
     const a = visibleArea(true);
     const pad = 36;
     const s = Math.min((a.x1 - a.x0 - 2 * pad) / (b.x1 - b.x0), (a.y1 - a.y0 - 2 * pad) / (b.y1 - b.y0));
-    flyToVisible((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, Math.min(2.2, Math.max(fitScale(), s * 0.85))); // a little context around it
+    flyToVisible((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, Math.min(2.2, Math.max(fitScale(), s * 0.85)));
   }
 
-  // --- lens ------------------------------------------------------------------------------------------------------
   const dock = initLensDock({
     lenses: lensFile, sources: sources || [], w,
     onPick: (lens) => setLens(lens),
@@ -521,39 +547,50 @@ async function main() {
     state.band = band;
     applyLens(w, state.lens, band);
     rebuildMinimap();
-    requestDraw(); // the cache key includes the band, so the static layer re-renders
+    requestDraw();
   }
 
-  // --- selection -------------------------------------------------------------------------------------------------
   const announceEl = document.getElementById("announce");
   const announce = (text) => {
     announceEl.textContent = "";
     setTimeout(() => (announceEl.textContent = text), 30);
   };
-  const stateName = (idx) => states?.[idx]?.name || w.raw.states[idx]?.name || "State";
+  const stateName = (idx) => states?.[idx]?.name || w.raw.states[idx]?.name || t("panel.kind.state");
 
   function describeCanvas() {
-    const parts = ["Hex map of the contiguous United States", state.lens ? `coloured by the ${state.lens.name} lens` : "showing terrain"];
-    if (state.selectedCity) parts.push(`${state.selectedCity.name} selected`);
-    else if (state.selectedState != null) parts.push(`${stateName(state.selectedState)} selected`);
+    const parts = [t("map.label"), state.lens ? t("a11y.lens", { name: lensName(state.lens) }) : t("a11y.terrain")];
+    if (state.selectedCity) parts.push(t("a11y.selected", { name: state.selectedCity.name }));
+    else if (state.selectedState != null) parts.push(t("a11y.selected", { name: stateName(state.selectedState) }));
+    else if (state.selectedCell != null) parts.push(t("a11y.cellSelected"));
     canvas.setAttribute("aria-label", parts.join(", "));
   }
 
   const panelCtx = () => ({
-    w, nation, states, cities,
+    w, nation, states, cities, loadData,
     onClose: () => clearSelection(),
     onPedia: () => pedia.open("Yields"),
     onState: (idx) => selectState(idx, { fly: true }),
     onCity: (city) => selectCity(city, { fly: true }),
+    onCard: (city) => openCountyCard(app, city),
   });
 
   function selectCity(city, { fly = true } = {}) {
     if (!city) return clearSelection();
     state.selectedCity = city;
     state.selectedState = null;
+    state.selectedCell = null;
     app.panels.city(city, panelCtx());
     if (fly && city.cell != null) focusCity(city);
-    announce(`${city.name} selected. ${city.full || ""}`);
+    announce(`${t("a11y.selected", { name: city.name })} ${city.full || ""}`);
+    afterSelect();
+  }
+
+  function selectCell(cell, list) {
+    state.selectedCity = null;
+    state.selectedState = null;
+    state.selectedCell = cell;
+    openCellPanel({ ...panelCtx(), cell, list });
+    announce(t("a11y.cellSelected"));
     afterSelect();
   }
 
@@ -561,28 +598,57 @@ async function main() {
     if (idx == null || !w.raw.states[idx]) return clearSelection();
     state.selectedCity = null;
     state.selectedState = idx;
+    state.selectedCell = null;
     app.panels.state(idx, panelCtx());
     if (fly) focusState(idx);
-    announce(`${stateName(idx)} selected.`);
+    announce(t("a11y.selected", { name: stateName(idx) }));
     afterSelect();
   }
 
   function clearSelection() {
-    const had = state.selectedCity || state.selectedState != null;
+    const had = state.selectedCity || state.selectedState != null || state.selectedCell != null;
+    const seen = had && isMobile() && panelShown() ? visibleArea(true) : null;
     state.selectedCity = null;
     state.selectedState = null;
+    state.selectedCell = null;
     app.panels.close();
-    if (had) announce("Selection closed.");
+    if (had) announce(t("a11y.closed"));
     afterSelect();
+    if (seen) queueMicrotask(() => {
+      if (panelShown() || dockState().open || cam.moving) return;
+      const now = visibleArea(false, false), s = cam.scale;
+      const [wx, wy] = cam.toWorld((seen.x0 + seen.x1) / 2, (seen.y0 + seen.y1) / 2);
+      cam.flyTo(wx - ((now.x0 + now.x1) / 2 - cam.w / 2) / s, wy - ((now.y0 + now.y1) / 2 - cam.h / 2) / s, s, 350);
+      requestDraw();
+    });
+  }
+
+  function lensReadout(cell) {
+    const raw = w.raw, lens = state.lens, owner = raw.owner[cell], gmina = raw.counties[raw.county[cell]] || null;
+    const powiat = gmina ? cityById.get(gmina.powiat) || null : null;
+    const voivodeship = t("panel.voivodeship.short", { name: voivodeshipName(raw.states[owner].name) });
+    const mark = { cells: lensAreaCells(raw, lens, cell) };
+    dock.readout({
+      place: gmina ? t("tip.place", { gmina: gmina.name, voivodeship: voivodeshipName(raw.states[owner].name) }) : voivodeship,
+      value: lens.values[cell],
+      actions: [
+        ...(powiat ? [{ label: powiatLabel(powiat), run: () => { noteSource("map"); selectCity(powiat, { fly: true }); } }] : []),
+        { label: voivodeship, run: () => selectState(owner, { fly: true }) },
+      ],
+      onClose: () => { if (state.highlight === mark) { state.highlight = null; requestDraw(); } },
+    });
+    state.highlight = mark;
+    requestDraw();
   }
 
   let lastSelSig = "";
   function afterSelect() {
     hideTooltip();
+    if (state.selectedCity || state.selectedState != null || state.selectedCell != null) dock.readout(null);
     describeCanvas();
     requestDraw();
     url.schedule();
-    const sig = state.selectedCity ? `c${state.selectedCity.id}` : state.selectedState != null ? `s${state.selectedState}` : "";
+    const sig = state.selectedCity ? `c${state.selectedCity.id}` : state.selectedState != null ? `s${state.selectedState}` : state.selectedCell != null ? `x${state.selectedCell}` : "";
     if (sig !== lastSelSig) {
       lastSelSig = sig;
       events.emit("select", state.selectedCity ? { kind: "city", city: state.selectedCity }
@@ -593,9 +659,6 @@ async function main() {
 
   installSheetSwipe(() => clearSelection());
 
-  // --- URL state -------------------------------------------------------------------------------------------------
-  // #state= accepts a FIPS code ("48", "6"), a postal code ("TX", "tx") or a name ("Texas"). Links keep the form
-  // they were opened with; the app itself writes FIPS.
   function stateFromHash(ref) {
     const t = String(ref ?? "").trim();
     if (!t) return -1;
@@ -605,9 +668,8 @@ async function main() {
     const name = t.toLowerCase().replace(/[_+]/g, " ");
     return w.raw.states.findIndex((st, i) => (states?.[i]?.name || st.name || "").toLowerCase() === name);
   }
-  let stateHashRef = null; // {idx, raw}: the form of the #state value the current selection came from
+  let stateHashRef = null;
   const url = createHashState({
-    // A flight is not "busy": read() reports its destination. Pans and wheel zooms are, until they settle.
     busy: () => cam.moving && !cam.flight && !held.size,
     read() {
       const sel = state.selectedCity ? { city: state.selectedCity.id }
@@ -617,7 +679,6 @@ async function main() {
       return {
         lens: state.lens?.id || null,
         ...sel,
-        // at = [x km, y km, log2(scale / home-fit scale)]; during a flight, where it will land.
         at: userMoved ? (cam.flight ? [cam.flight.x1, cam.flight.y1, Math.log2(cam.flight.s1 / fitScale())]
           : [cam.x, cam.y, Math.log2(cam.scale / fitScale())]) : null,
       };
@@ -626,14 +687,20 @@ async function main() {
       const lens = p.lens ? lensById.get(p.lens) || null : null;
       if (lens !== state.lens || state.band) setLens(lens);
       if (lens) dock.remember(lens.id);
-      const city = p.city ? cities.find((c) => c.id === p.city) : null;
+      const city = p.city || p.card ? cities.find((c) => c.id === (p.city || p.card)) : null;
       const sIdx = p.state ? stateFromHash(p.state) : -1;
       stateHashRef = sIdx >= 0 ? { idx: sIdx, raw: p.state } : null;
       if (city) {
-        if (city !== state.selectedCity) selectCity(city, { fly: !p.at });
+        if (city !== state.selectedCity) {
+          noteSource(initial ? "link" : "nav", { weak: true });
+          selectCity(city, { fly: false });
+          if (!p.at) frameCounty(city);
+        }
+        if (p.card) openCountyCard(app, city);
       } else if (sIdx >= 0) {
         if (sIdx !== state.selectedState) selectState(sIdx, { fly: !p.at });
       } else if (state.selectedCity || state.selectedState != null) clearSelection();
+      if (p.card && !city) openCountyCard(app, p.card);
       if (p.at) {
         const [x, y, z] = p.at;
         const s = cam.clampScale(fitScale() * 2 ** z);
@@ -654,24 +721,23 @@ async function main() {
     },
   });
 
-  // --- top bar, search, share, help ------------------------------------------------------------------------------
   const setBtn = (id, html) => {
     const b = document.getElementById(id);
     if (b) b.innerHTML = html;
     return b;
   };
-  setBtn("btn-share", `${icon("share", "🔗", { size: 15 })}<span class="lbl">Share</span>`);
+  setBtn("btn-share", `${icon("share", "🔗", { size: 15 })}<span class="lbl">${t("topbar.share")}</span>`);
   setBtn("btn-help", icon("help", "?", { size: 15 }));
-  setBtn("btn-pedia", `${icon("pedia", "📖", { size: 16 })}<span class="lbl">Almanac</span>`);
+  setBtn("btn-pedia", `${icon("pedia", "📖", { size: 16 })}<span class="lbl">${t("topbar.almanac")}</span>`);
   const searchIc = document.querySelector(".search-ic");
   if (searchIc) searchIc.innerHTML = icon("search", "🔍", { size: 14 });
-  document.querySelector(".search-kbd")?.setAttribute("title", "Press / or Ctrl K to search");
+  document.querySelector(".search-kbd")?.setAttribute("title", t("search.kbdTip"));
 
   const search = initSearch({
     cities,
     states: w.raw.states.map((s, i) => ({ name: states?.[i]?.name || s.name, abbr: s.abbr, population: states?.[i]?.population })),
     onPick(r) {
-      if (r.kind === "city") selectCity(r.city, { fly: true });
+      if (r.kind === "city") { noteSource("search"); selectCity(r.city, { fly: true }); }
       else selectState(r.index, { fly: true });
     },
   });
@@ -686,45 +752,33 @@ async function main() {
   };
   ui = createUi(app, {
     toast,
-    // A dock opened, closed or changed width: the usable map area changed.
     onLayout: () => { onDocksChanged(); requestDraw(); events.emit("resize", { w: cam.w, h: cam.h, dpr, docks: true }); },
   });
 
-  // Renders the current view (minus panels) into an offscreen canvas for the share image.
   function renderShareMap(target, W, H) {
     const a = visibleArea();
     const [cx, cy] = cam.toWorld((a.x0 + a.x1) / 2, (a.y0 + a.y1) / 2);
     const vw = (a.x1 - a.x0) / cam.scale, vh = (a.y1 - a.y0) / cam.scale;
-    // Lay the frame out at about the on-screen size and render it at a higher pixel ratio, so banners and labels
-    // keep the proportions they have on screen instead of shrinking on a 1600 px canvas.
     const k = Math.min(2, Math.max(1, W / Math.max(1, a.x1 - a.x0)));
     const cssW = W / k, cssH = H / k;
     const snap = new Camera(world.width, world.height);
     snap.resize(cssW, cssH);
     snap.minScale = 1e-6;
     snap.maxScale = 1e6;
-    // The image (about 2:1) is wider than most screens. "Contain" framing would pad it with wide bands of
-    // off-world fog, "cover" would crop a lot of the view: zoom in from contain until the frame is no wider than
-    // the world plus a little (the whole country still fits at home; the vignette sinks the rest into deep
-    // water), but never past cover.
     const sContain = Math.min(cssW / vw, cssH / vh), sCover = Math.max(cssW / vw, cssH / vh);
-    // ...and, zoomed out, keep the whole height of the land (with the northern banners) in the frame.
     const sNoFog = Math.min(cssW / (world.width * 1.2), (cssH - 16) / (landBox.y1 - landBox.y0));
     snap.scale = Math.min(sCover, Math.max(sContain, sNoFog));
-    // Keep the frame (nearly) inside the world rectangle: it may overhang by a tenth of its size, which the
-    // vignette turns into open water, so a coastal selection is not shoved against the image edge.
     const fw = cssW / snap.scale, fh = cssH / snap.scale;
     const inside = (c, f, W) => {
       const m = f * 0.1;
       return f >= W + 2 * m ? W / 2 : Math.min(W - f / 2 + m, Math.max(f / 2 - m, c));
     };
     snap.x = inside(cx, fw, world.width);
-    snap.y = inside(cy - 14 / snap.scale, fh, world.height); // nudged up: banners stand above their cities
-    const shot = { ...state, hoverCell: -1 };
+    snap.y = inside(cy - 14 / snap.scale, fh, world.height);
+    const shot = { ...stillBanners(state, cssW), hoverCell: -1 };
     const c = target.getContext("2d");
     c.fillStyle = OCEAN_BG;
     c.fillRect(0, 0, W, H);
-    // Map first, then a vignette that sinks any off-world fog at the frame edges into deep water, then banners.
     const s = snap.scale;
     if (typeof snapshot?.renderToCanvas === "function") {
       snapshot.renderToCanvas(target, snap, w, shot, nation, {
@@ -740,36 +794,10 @@ async function main() {
       drawOverlay(c, snap, w, shot, 0);
     }
     c.setTransform(1, 0, 0, 1, 0, 0);
-    shareVignette(c, W, H, snap, k);
     c.setTransform(k, 0, 0, k, 0, 0);
     drawBanners(c, snap, w, shot, nation.yields, nation);
     c.setTransform(1, 0, 0, 1, 0, 0);
     return true;
-  }
-
-  // Edge treatment for the share image (device px). Where the frame reaches past the world rectangle, the flat
-  // off-world fog fades into deep water; elsewhere a light vignette frames the picture.
-  function shareVignette(c, W, H, snap, k) {
-    const deep = (a) => `rgba(9,24,42,${a})`;
-    const [wx0, wy0] = snap.toScreen(0, 0).map((v) => v * k);
-    const [wx1, wy1] = snap.toScreen(world.width, world.height).map((v) => v * k);
-    const fade = 70; // px the fade reaches into the world
-    const band = (x0, y0, x1, y1, rx, ry, rw, rh) => {
-      const g = c.createLinearGradient(x0, y0, x1, y1);
-      g.addColorStop(0, deep(0.92));
-      g.addColorStop(1, deep(0));
-      c.fillStyle = g;
-      c.fillRect(rx, ry, rw, rh);
-    };
-    if (wx0 > -fade) band(0, 0, wx0 + fade, 0, 0, 0, Math.max(0, wx0 + fade), H);
-    if (wx1 < W + fade) band(W, 0, wx1 - fade, 0, wx1 - fade, 0, W - (wx1 - fade), H);
-    if (wy0 > -fade) band(0, 0, 0, wy0 + fade, 0, 0, W, Math.max(0, wy0 + fade));
-    if (wy1 < H + fade) band(0, H, 0, wy1 - fade, 0, wy1 - fade, W, H - (wy1 - fade));
-    const r = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.55, W / 2, H / 2, Math.hypot(W, H) / 2);
-    r.addColorStop(0, deep(0));
-    r.addColorStop(1, deep(0.38));
-    c.fillStyle = r;
-    c.fillRect(0, 0, W, H);
   }
 
   const shareInfo = () => ({
@@ -779,14 +807,16 @@ async function main() {
     selection: state.selectedCity ? { kind: "city", name: state.selectedCity.name }
       : state.selectedState != null ? { kind: "state", name: stateName(state.selectedState) } : null,
   });
-  const slug = (s) => String(s).toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const slug = slugify;
   const share = initShare({
     button: document.getElementById("btn-share"),
     getInfo: shareInfo,
+    cardCity: () => (state.selectedCity && state.selectedCity.tier === "city" ? state.selectedCity : null),
+    onCard: (city) => openCountyCard(app, city),
     beforeCopy: () => url.flush(),
     fileName: () => {
       const sel = shareInfo().selection;
-      return `united-states-${state.lens?.id || "terrain"}${sel ? "-" + slug(sel.name) : ""}.png`;
+      return `hexa-poland-${state.lens?.id || "terrain"}${sel ? "-" + slug(sel.name) : ""}.png`;
     },
     onToast: toast,
   });
@@ -798,10 +828,8 @@ async function main() {
     p.focus({ preventScroll: true });
   }
 
-  // National reports under the top-bar stats.
   const reports = initYieldReports({
-    nation, states, cities, lenses: lensFile.lenses, lensVintage: lensFile.vintage,
-    // A row picked from a report opens the place's panel; keyboard focus follows it there.
+    nation, states, cities, lenses: lensFile.lenses,
     onState: (idx) => { selectState(idx, { fly: true }); focusPanel(); },
     onCity: (city) => { selectCity(city, { fly: true }); focusPanel(); },
     onLens: (id) => {
@@ -814,12 +842,12 @@ async function main() {
 
   document.getElementById("btn-help").onclick = () => help.toggle();
   document.getElementById("btn-pedia").onclick = () => pedia.open();
+  document.getElementById("legal-privacy")?.addEventListener("click", (e) => { e.preventDefault(); pedia.open("privacy"); });
 
-  // --- resources toggle + minimap toggle -------------------------------------------------------------------------
   const resBtn = document.getElementById("btn-res");
   if (resBtn) {
     resBtn.hidden = !w.resources;
-    resBtn.innerHTML = `${icon("resources", "⛏️", { size: 15 })}<span>Resources</span>`;
+    resBtn.innerHTML = `${icon("resources", "⛏️", { size: 15 })}<span>${t("res.button")}</span>`;
     const sync = () => {
       resBtn.classList.toggle("active", state.showResources);
       resBtn.setAttribute("aria-pressed", String(state.showResources));
@@ -838,38 +866,33 @@ async function main() {
       const on = !document.body.classList.contains("minimap-on");
       document.body.classList.toggle("minimap-on", on);
       mmBtn.setAttribute("aria-pressed", String(on));
-      mmBtn.setAttribute("aria-label", on ? "Hide the minimap" : "Show the minimap");
+      mmBtn.setAttribute("aria-label", t(on ? "minimap.hide" : "minimap.show"));
       minimap.draw();
     };
   }
 
-  // Map layer switches (app.ui.addMapToggle), in a menu next to the Resources toggle; kept in the hash (layers=).
   const mapToggles = createMapToggles({
     dock: document.getElementById("lens-dock"), after: resBtn, area: document.getElementById("lens-area"),
     hash: { register: url.register, update: url.schedule, value: url.value },
     onChange: () => requestDraw(),
   });
+  const bordersSwitch = initBordersSwitch({
+    dock: document.getElementById("lens-dock"), before: document.getElementById("btn-lenses"), area: document.getElementById("lens-area"),
+    hash: { register: url.register, update: url.schedule },
+    get: () => state.borders,
+    set: (level) => { if (level !== state.borders) emitAction("borders", { level }); state.borders = level; requestDraw(); },
+  });
   ui.addMapToggle = mapToggles.add;
   ui.mapToggles = mapToggles.list;
   ui.setMapToggle = mapToggles.set;
 
-  // --- input -----------------------------------------------------------------------------------------------------
-  const hitCity = (mx, my) => hits.find((h) => mx >= h.x && mx <= h.x + h.w && my >= h.y && my <= h.y + h.h)?.city;
+  const hitCity = (mx, my, pad = 0) => nearestRect(hits, mx, my, pad)?.city;
   const cellAt = (mx, my) => w.grid.cellAt(...cam.toWorld(mx, my));
-  // The resource icon under a screen point (css px), from where the cached static layer placed the icons.
-  function hitResource(mx, my) {
+  function hitResource(mx, my, reach = 0) {
     if (!state.showResources || !cache.vp) return null;
-    const k = cam.scale / cache.vp.s; // the cache is blitted scaled while a zoom settles
-    for (const p of cache.hits.resources) {
-      const [sx, sy] = cam.toScreen(p.x, p.y);
-      const r = p.r * k + 1;
-      if ((mx - sx) ** 2 + (my - sy) ** 2 <= r * r) return p.item;
-    }
-    return null;
+    return findResourceHit(w.grid, cache.hits, cam, cache.vp.s, mx, my, reach);
   }
-  // The topmost registered static layer item under a screen point (css px): {layer, item} or null. Layers are asked
-  // from the highest z down, only when drawn at the current zoom, with the pointer in world km.
-  function hitLayer(mx, my) {
+  function hitLayer(mx, my, reach = 0) {
     if (!staticLayers.length) return null;
     const Rpx = w.grid.R * cam.scale;
     let xy = null;
@@ -879,7 +902,7 @@ async function main() {
       xy ??= cam.toWorld(mx, my);
       let item = null;
       try {
-        item = l.hit(xy[0], xy[1], Rpx);
+        item = l.hit(xy[0], xy[1], Rpx, reach);
       } catch (err) {
         layerError(l, "hit", err);
       }
@@ -891,11 +914,9 @@ async function main() {
   function emitHover(cell, city, resource, x = null, y = null, lh = null) {
     const layer = lh?.layer.id ?? null, item = lh?.item ?? null;
     if (cell === lastHover.cell && city === lastHover.city && resource === lastHover.resource && layer === lastHover.layer && item === lastHover.item) return;
-    // x, y: screen css px of the pointer (null when it left the map); layer / item: a static layer's hit, or null
     lastHover = { cell, city, resource, x, y, layer, item };
     events.emit("hover", lastHover);
   }
-  // "camera" events: at most every 100 ms while moving, plus once when the camera settles.
   let camEmitAt = 0, camTimer = 0;
   function emitCamera() {
     const now = performance.now();
@@ -910,14 +931,18 @@ async function main() {
     } else if (!camTimer) camTimer = setTimeout(fire, 100 - (now - camEmitAt));
     if (!cam.moving) {
       clearTimeout(camTimer);
-      camTimer = setTimeout(fire, 120); // trailing event with the settled view
+      camTimer = setTimeout(fire, 120);
     }
   }
-  const pointers = new Map(); // pointerId -> {x, y}
-  let drag = null; // {moved}
-  let pinch = null; // {dist, cx, cy}
-  let lastTap = null; // {t, x, y}
+  const pointers = new Map();
+  let drag = null;
+  let pinch = null;
+  let lastTap = null;
   let pendingTap = 0;
+  let tapGuardUntil = 0;
+  window.addEventListener("click", (e) => {
+    if (e.target !== canvas && performance.now() < tapGuardUntil) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
 
   function hover(mx, my) {
     const city = hitCity(mx, my);
@@ -927,6 +952,7 @@ async function main() {
       requestDraw();
     }
     const lh = city ? null : hitLayer(mx, my);
+    canvas.style.cursor = lh && typeof lh.layer.click === "function" ? "pointer" : "";
     let tip = null;
     if (lh && typeof lh.layer.tooltip === "function") {
       try {
@@ -944,11 +970,12 @@ async function main() {
 
   canvas.addEventListener("pointerdown", (e) => {
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    try { canvas.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
+    try { canvas.setPointerCapture(e.pointerId); } catch {  }
     cam.stop();
-    if (pointers.size === 1) drag = { moved: 0 };
+    syncHold();
+    if (pointers.size === 1) drag = { x0: e.clientX, y0: e.clientY, moved: false };
     else if (pointers.size === 2) {
-      drag = { moved: 99 }; // a two-finger gesture is never a tap
+      drag = { moved: true };
       const [a, b] = [...pointers.values()];
       pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
       hideTooltip();
@@ -964,7 +991,6 @@ async function main() {
     p.x = e.clientX;
     p.y = e.clientY;
     if (pinch && pointers.size >= 2) {
-      // Two pointers: zoom about their midpoint and pan with it.
       const [a, b] = [...pointers.values()];
       const dist = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
       if (pinch.dist > 0 && dist > 0) cam.zoomAt(cx, cy, dist / pinch.dist);
@@ -976,10 +1002,11 @@ async function main() {
       return;
     }
     if (drag) {
-      drag.moved += Math.abs(dx) + Math.abs(dy);
-      if (drag.moved > 4) {
+      const start = !drag.moved && leftTapSpot(drag.x0, drag.y0, p.x, p.y, e.pointerType);
+      if (start) drag.moved = true;
+      if (drag.moved) {
         canvas.classList.add("dragging");
-        cam.panBy(dx, dy);
+        if (start) cam.panBy(p.x - drag.x0, p.y - drag.y0); else cam.panBy(dx, dy);
         moved();
         requestDraw();
       }
@@ -988,16 +1015,22 @@ async function main() {
   canvas.addEventListener("pointerup", (e) => {
     pointers.delete(e.pointerId);
     if (pointers.size < 2) pinch = null;
-    if (gestureZoom && pointers.size < 2) { gestureZoom = false; requestDraw(); } // render the settled zoom
+    if (gestureZoom && pointers.size < 2) { gestureZoom = false; requestDraw(); }
     if (pointers.size > 0) return;
+    syncHold();
     canvas.classList.remove("dragging");
-    const wasTap = drag && drag.moved <= 4;
+    const wasTap = drag && !drag.moved;
+    const wasDrag = drag && drag.moved;
     drag = null;
-    if (!wasTap) return;
+    if (!wasTap) {
+      if (wasDrag) requestDraw();
+      return;
+    }
     const mx = e.clientX, my = e.clientY;
-    const now = performance.now();
-    if (lastTap && now - lastTap.t < DOUBLE_MS && Math.hypot(mx - lastTap.x, my - lastTap.y) < 12) {
-      // Double click / double tap: zoom in, never select.
+    const tap = { t: performance.now(), x: mx, y: my };
+    const plan = tapPlan(lastTap, tap, e.pointerType);
+    if (plan === "skip") { lastTap = null; return; }
+    if (plan === "zoom") {
       clearTimeout(pendingTap);
       lastTap = null;
       cam.zoomBy(mx, my, 2);
@@ -1005,26 +1038,30 @@ async function main() {
       requestDraw();
       return;
     }
-    lastTap = { t: now, x: mx, y: my };
-    // Resolve the target from the release position now; act once we know it was not a double click.
+    lastTap = tap;
     const cell = cellAt(mx, my);
-    const banner = hitCity(mx, my);
-    const lh = banner ? null : hitLayer(mx, my); // a layer's site wins over the city tile under it, not its banner
+    let banner = hitCity(mx, my);
+    let lh = banner ? null : hitLayer(mx, my);
+    let resource = hitResource(mx, my);
+    const reach = e.pointerType === "touch" && !banner && !lh && !resource && !w.cityByCell.get(cell) ? touchReach(w.grid.R * cam.scale) : 0;
+    if (reach) {
+      banner = hitCity(mx, my, TOUCH_PLATE_PAD);
+      lh = banner || state.lens ? null : hitLayer(mx, my, reach);
+      resource = banner || lh || state.lens ? null : hitResource(mx, my, reach);
+    }
     const city = banner || w.cityByCell.get(cell);
+    const cellList = !banner && cell >= 0 ? w.citiesByCell.get(cell) : null;
     const owner = cell >= 0 ? w.raw.owner[cell] : -1;
-    const resource = hitResource(mx, my);
     clearTimeout(pendingTap);
-    pendingTap = setTimeout(() => {
-      // Extensions (e.g. a mode) may take the click: a "mapclick" handler that returns true consumes it.
+    const act = () => {
       const ev = {
-        cell, city: city || null, resource, state: owner >= 0 ? owner : null, x: mx, y: my, pointerType: e.pointerType,
+        cell, city: (cellList?.length > 1 ? null : city) || null, resource, state: owner >= 0 ? owner : null, x: mx, y: my, pointerType: e.pointerType,
         layer: lh?.layer.id ?? null, item: lh?.item ?? null,
       };
-      // A static layer's click(item, ev) returning true consumes the click (e.g. opening its own card). It goes
-      // before the "mapclick" handlers, except while a mode (City View, advisors) is active: the mode owns clicks.
       const layerClick = () => {
         if (!lh || typeof lh.layer.click !== "function") return false;
         try {
+          if (lh.layer.clearsSelection && (state.selectedCity || state.selectedState != null || state.selectedCell != null)) clearSelection();
           return lh.layer.click(lh.item, ev) === true;
         } catch (err) {
           layerError(lh.layer, "click", err);
@@ -1034,22 +1071,35 @@ async function main() {
       if (!modes.mode && layerClick()) return;
       if (events.emit("mapclick", ev)) return;
       if (modes.mode && layerClick()) return;
-      if (city) selectCity(city);
+      if (cellList?.length > 1) selectCell(cell, cellList);
+      else if (city) { noteSource("map"); selectCity(city); }
       else if (owner >= 0) {
-        // On phones the bottom sheet would hide the state, so bring it into the visible part of the map.
-        if (owner !== state.selectedState) selectState(owner, { fly: isMobile() });
-      } else if (state.selectedCity || state.selectedState != null) clearSelection();
-    }, DOUBLE_MS);
-    // A click changes what is on screen (a panel, a mode, a flight), so drop the tooltip until the pointer moves again.
+        const nothing = !state.selectedCity && state.selectedState == null && state.selectedCell == null;
+        if (state.lens && nothing && e.pointerType !== "mouse") lensReadout(cell);
+        else if (owner !== state.selectedState) selectState(owner, { fly: isMobile() });
+      } else if (state.selectedCity || state.selectedState != null || state.selectedCell != null) clearSelection();
+      else dock.readout(null);
+    };
+    if (plan === "now") { act(); tapGuardUntil = performance.now() + TAP_GUARD_MS; }
+    else pendingTap = setTimeout(act, DOUBLE_MS);
     hideTooltip();
   });
-  canvas.addEventListener("pointercancel", (e) => {
-    pointers.delete(e.pointerId);
+  const dropPointer = (e) => {
+    if (!pointers.delete(e.pointerId)) return;
     pinch = null;
     if (gestureZoom) { gestureZoom = false; requestDraw(); }
     drag = null;
+    syncHold();
     canvas.classList.remove("dragging");
-  });
+  };
+  canvas.addEventListener("pointercancel", dropPointer);
+  canvas.addEventListener("lostpointercapture", dropPointer);
+  function syncHold() {
+    const hold = pointers.size > 0 || held.size > 0;
+    if (state.bannerMemo.hold === hold) return;
+    state.bannerMemo.hold = hold;
+    if (!hold) requestDraw();
+  }
   canvas.addEventListener("pointerleave", () => {
     if (pointers.size) return;
     state.hoverCell = -1;
@@ -1064,15 +1114,15 @@ async function main() {
     moved();
     requestDraw();
   }, { passive: false });
-  canvas.addEventListener("dblclick", (e) => e.preventDefault()); // handled in pointerup
+  canvas.addEventListener("dblclick", (e) => e.preventDefault());
 
-  // Keyboard: held arrows / WASD pan smoothly; +/- zoom with easing.
-  const PAN_SPEED = 750; // px per second
+  const PAN_SPEED = 750;
   const PAN_KEYS = {
     ArrowLeft: [-1, 0], a: [-1, 0], ArrowRight: [1, 0], d: [1, 0], ArrowUp: [0, -1], w: [0, -1], ArrowDown: [0, 1], s: [0, 1],
   };
   const held = new Set();
   const updatePan = () => {
+    syncHold();
     let x = 0, y = 0;
     for (const k of held) { x += PAN_KEYS[k][0]; y += PAN_KEYS[k][1]; }
     cam.pan.x = Math.sign(x) * PAN_SPEED;
@@ -1080,10 +1130,8 @@ async function main() {
     if (x || y) { moved(); requestDraw(); }
   };
   const typing = (t) => t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
-  // Focus on a control (a button, the legend slider) should keep arrow keys for that control.
   const ownsArrows = (t) => t && t !== document.body && (t.getAttribute?.("role") === "slider" || t.closest?.("#lens-picker, #share-pop, #yield-report"));
 
-  // Esc closes the topmost thing: help, search, share, a top-bar report, lens picker, Almanac, then the panel.
   function escape() {
     if (help.isOpen) return help.close();
     if (search.isOpen) return search.close();
@@ -1091,14 +1139,16 @@ async function main() {
     if (reports.isOpen) return reports.close();
     if (dock.pickerOpen) return dock.closePicker();
     if (mapToggles.isOpen) return mapToggles.close();
+    if (bordersSwitch.isOpen) return bordersSwitch.close();
     if (pedia.isOpen) return pedia.close();
-    if (modes.escape()) return; // the active mode (e.g. the City view) goes before the panels
+    if (app.placeCard?.close()) return;
+    if (modes.escape()) return;
     if (events.emit("escape", {})) return;
-    if (state.selectedCity || state.selectedState != null) return clearSelection();
+    if (state.selectedCity || state.selectedState != null || state.selectedCell != null) return clearSelection();
   }
 
   window.addEventListener("keydown", (e) => {
-    if (e.defaultPrevented) return;
+    if (e.defaultPrevented || !booted) return;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if ((e.metaKey || e.ctrlKey) && !e.altKey && k === "k") {
       e.preventDefault();
@@ -1107,6 +1157,7 @@ async function main() {
     }
     if (k === "Escape") { escape(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
+    if (document.querySelector(".cc-back, .finder-back:not(.leaving)")) return;
     if (k === "?") { e.preventDefault(); help.toggle(); return; }
     if (help.isOpen || pedia.isOpen) return;
     if (k === "/") {
@@ -1129,13 +1180,19 @@ async function main() {
     if (held.delete(k)) updatePan();
   });
   window.addEventListener("blur", () => { held.clear(); updatePan(); });
+  const legal = document.getElementById("legal");
+  if (legal && typeof ResizeObserver === "function") {
+    new ResizeObserver(() => document.documentElement.style.setProperty("--legal-h", `${legal.offsetHeight}px`)).observe(legal);
+  }
   window.addEventListener("resize", resize);
-  document.addEventListener("visibilitychange", () => !document.hidden && resize());
+  window.addEventListener("map:fonts", () => { if (booted) requestDraw(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    if (Math.min(window.devicePixelRatio || 1, 2) !== dpr || Math.max(1, innerWidth) !== cam.w || Math.max(1, innerHeight) !== cam.h) resize();
+    else requestDraw();
+  });
 
-  // --- extension API ---------------------------------------------------------------------------------------------
-  // The `app` object handed to ext/*/install(app) and exposed as window.__app. See the README of this API in
-  // app/api.js and the summary below; names here are a stable contract with the extensions in ext/.
-  const dataLoads = new Map(); // name → Promise<data | null>
+  const dataLoads = new Map();
   function loadData(name) {
     if (!DATA_NAME.test(String(name))) return Promise.reject(new Error(`loadData: bad name "${name}"`));
     if (!dataLoads.has(name)) {
@@ -1167,12 +1224,10 @@ async function main() {
     return true;
   }
   Object.assign(app, {
-    // data. Optional files arrive via loadData(name) (and the "data" event); see docs/DATA_CONTRACTS.md.
     data: { world, cities, states, nation, lenses: lensFile, resources, sources: sources || [], counties: null },
     loadData,
     loadCounties: () => loadData("counties"),
     w, cam, state, cityById, lensById,
-    // drawing
     requestDraw,
     invalidate() { cache.key = null; invalidateHighlight(); requestDraw(); },
     registerOverlay(o) {
@@ -1189,7 +1244,6 @@ async function main() {
       if (k >= 0) overlays.splice(k, 1);
       requestDraw();
     },
-    // static map layers (drawn into the cached map; see render/map.js Z for the slots)
     registerStaticLayer,
     unregisterStaticLayer,
     staticLayers: () => [...staticLayers],
@@ -1204,7 +1258,6 @@ async function main() {
     setShowResources(on) {
       if (!!on !== state.showResources && w.resources) resBtn?.click();
     },
-    // selection, lenses, camera
     selectCity(city, { fly = true } = {}) {
       if (typeof city === "string") city = cityById.get(city) || null;
       return city ? selectCity(city, { fly }) : clearSelection();
@@ -1217,7 +1270,6 @@ async function main() {
     setLens(ref) {
       const lens = ref == null ? null : typeof ref === "string" ? lensById.get(ref) || null : ref;
       if (lens !== state.lens) setLens(lens);
-      // A mode's own lens (an advisor colouring the map) shows on the lens button but does not take a quick slot.
       if (lens && !modes.mode) dock.remember(lens.id);
     },
     setBand,
@@ -1226,21 +1278,16 @@ async function main() {
     home() { const h = homeView(); cam.flyTo(h.x, h.y, h.s, 750); userMoved = false; requestDraw(); },
     visibleArea: () => visibleArea(),
     isMobile,
-    // hit testing (screen css px)
     cellAt,
     hitResource,
     hitCity: (mx, my) => hitCity(mx, my) || null,
-    // events
     on: events.on, off: events.off, emit: events.emit,
-    // modes + URL
     registerMode: modes.registerMode,
     setMode: modes.setMode,
     hasMode: modes.hasMode,
     hash: { register: url.register, update: url.schedule, soon: url.soon, flush: url.flush, value: url.value },
-    // DOM hosts; panels can be replaced by an extension (e.g. the City view)
     ui,
     panels: { city: openCityPanel, state: openStatePanel, close: closeCityPanel, element: panelEl },
-    // the built-in modules, for poking at things from the console
     search, share, help, lensDock: dock, reports, pedia, minimap, shareInfo, url, perf,
     stats() {
       const avg = (a) => (a.length ? a.reduce((p, q) => p + q, 0) / a.length : 0);
@@ -1248,25 +1295,28 @@ async function main() {
     },
   });
   Object.defineProperties(app, {
-    mode: { get: () => modes.mode, enumerable: true }, // name of the active mode or null
+    mode: { get: () => modes.mode, enumerable: true },
     modeParams: { get: () => modes.modeParams, enumerable: true },
   });
   window.__app = app;
 
-  // --- go --------------------------------------------------------------------------------------------------------
   renderTopbar(nation);
+  await Promise.race([w.reliefLoad, new Promise((r) => setTimeout(r, RELIEF_WAIT_MS))]);
   resize();
   setLens(null);
   dock.render(null, null);
-  url.applyCurrent(true); // after the home fit, so "at" zoom is relative to it
-  document.getElementById("loading").remove();
-  // Small optional map-layer files load once the first frame is on screen (extensions can await app.loadData).
-  // (A timer backs up the frame callback, which never fires while the page is in a background tab.)
+  const startHash = location.hash;
+  installActions(app);
+  url.applyCurrent(true);
+  booted = true;
+  const dropLoading = () => document.getElementById("loading")?.remove();
+  requestAnimationFrame(() => requestAnimationFrame(dropLoading));
+  setTimeout(dropLoading, 1500);
+  initFinder(app, startHash);
   let eagerKicked = false;
   const kickEager = () => { if (!eagerKicked) { eagerKicked = true; EAGER_DATA.forEach((n) => loadData(n)); } };
   requestAnimationFrame(() => setTimeout(kickEager, 0));
   setTimeout(kickEager, 400);
-  // Extensions load after the first frame is on its way; a missing extension folder is fine.
   installExtensions(app);
 }
 
@@ -1275,5 +1325,5 @@ main().catch((err) => {
   const el = document.getElementById("loading");
   if (!el) return;
   el.classList.add("error");
-  el.textContent = `Could not load the map data (${err.message}). Run "uv run python -m pipeline all" and serve web/ over HTTP.`;
+  el.textContent = t("app.error", { message: err.message });
 });

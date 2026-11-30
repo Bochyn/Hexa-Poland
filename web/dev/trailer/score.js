@@ -1,25 +1,15 @@
-// The trailer's soundtrack, composed and synthesised in code (no samples): a short, warm score in D major whose
-// chord changes, hits and chimes are placed from the storyboard's own shot times and cues, so a re-timed
-// storyboard stays in sync.
-//
-//   buildScore(sb) → Promise<{buffer: AudioBuffer, stats}>    renders offline at 48 kHz stereo, then normalises to
-//                                                             about -16 LUFS with a true-peak ceiling of -1 dBTP
-//   loudness(channels, sr) → {lufs, truePeak, samplePeak}     BS.1770 integrated loudness (K-weighted, gated)
-//   toWav(buffer) → Blob                                      24-bit PCM WAV
-//
-// The motif (A–D–E–A–F#: up a fourth, a step, a fourth, down a third, always in the rhythm long–short–short–long–
-// held) is only hinted at the title (three bells), sounded by the horn as the lenses come in, echoed in the city
-// screen, and stated whole by horn and bells as a pickup out of trade whose last note lands on the end card.
-import { fadeOf } from "./storyboard.js";
+import { fadeOf } from "./timing.js";
 
 export const SR = 48000;
+export const KEY = { tonic: "A", mode: "minor" };
+export const BPM = 126;
+export const BEAT = 60 / BPM;
 const TARGET_LUFS = -16;
-const CEILING_DB = -1.2; // true-peak ceiling (a little under -1 dBTP leaves room for the AAC encode)
+const CEILING_DB = -1.2;
 
 const mtof = (m) => 440 * 2 ** ((m - 69) / 12);
 const dbToGain = (db) => 10 ** (db / 20);
 
-/** Small seeded PRNG so every render is the same. */
 function prng(seed) {
   let a = seed >>> 0;
   return () => {
@@ -31,14 +21,10 @@ function prng(seed) {
   };
 }
 
-// --- the plan: chords, hits and chimes on the storyboard's clock ---------------------------------------------------
-
-/** Times (absolute seconds) the music hangs on, read from the storyboard. */
 function clock(sb) {
   const S = Object.fromEntries(sb.shots.map((s) => [s.id, s]));
-  const need = ["title", "rockies", "cities", "lenses", "improvements", "city", "trade", "end"];
+  const need = ["title", "tatry", "warszawa", "lenses", "layers", "city", "corridors", "end"];
   for (const id of need) if (!S[id]) throw new Error(`score: storyboard has no "${id}" shot`);
-  // where a transition actually lands on screen: a dip is darkest half-way, a punch cuts at 40% of its length
   const hit = (id) => {
     const s = S[id], f = fadeOf(sb, s);
     return s.t0 + (s.trans === "dip" ? f * 0.5 : s.trans === "punch" ? f * 0.4 : 0);
@@ -48,123 +34,113 @@ function clock(sb) {
   return { S, hit, at, cue, end: sb.duration };
 }
 
-// Voicings are listed voice by voice (each array index is one voice), so a voice that keeps its note across a
-// change is tied rather than struck again.
-const D_ADD9 = [57, 62, 64, 66], D = [57, 62, 66, 69], BM7 = [59, 62, 66, 69], G_ADD9 = [59, 62, 67, 69];
-const EM7 = [59, 62, 64, 67], ASUS = [57, 62, 64, 69], A = [57, 61, 64, 69];
-const DMAJ9 = [57, 61, 64, 66], GMAJ9 = [57, 59, 62, 66], ASUS9 = [57, 59, 62, 64];
-const A1 = 33, B1 = 35, D2 = 38, E2 = 40, FS2 = 42, G2 = 43, A2 = 45;
-// chord roots (pitch class): the brass only plays a chord's root and fifth, never the added seconds and suspensions
-const ROOT = new Map([[D_ADD9, 2], [D, 2], [DMAJ9, 2], [BM7, 11], [G_ADD9, 7], [GMAJ9, 7], [EM7, 4], [ASUS, 9], [A, 9], [ASUS9, 9]]);
-const isRootOrFifth = (pad, m) => [0, 7].includes((((m - ROOT.get(pad)) % 12) + 12) % 12);
+const CH = {
+  Am: { root: 9, pad: [57, 60, 64, 69] }, F: { root: 5, pad: [57, 60, 65, 69] }, C: { root: 0, pad: [55, 60, 64, 67] },
+  G: { root: 7, pad: [55, 59, 62, 67] }, Dm: { root: 2, pad: [57, 62, 65, 69] }, E: { root: 4, pad: [56, 59, 64, 68] },
+  Em: { root: 4, pad: [55, 59, 64, 67] }, A: { root: 9, pad: [57, 61, 64, 69] }, Am9: { root: 9, pad: [59, 60, 64, 69] },
+  Fmaj7: { root: 5, pad: [57, 60, 64, 65] },
+};
+const BASS = { Am: 33, F: 41, C: 36, G: 43, Dm: 38, E: 40, Em: 40, A: 33, Am9: 33, Fmaj7: 41 };
+const PEDAL = { Am: 1, Am9: 1, A: 1, F: 0.7, Dm: 0.7, C: 0.5, E: 0.35, G: 0.12, Em: 0.15, Fmaj7: 0.7 };
+const A1 = 33, E2 = 40;
+const isRootOrFifth = (c, m) => [0, 7].includes((((m - c.root) % 12) + 12) % 12);
+export const PROGRESSION = ["Am", "F", "C", "G", "Dm", "E", "Am", "F", "C", "G", "Em", "E", "Am", "A"];
 
-// The motif A–D–E–A–F# always in one rhythmic cell, long–short–short–long–held (2:1:1:2:4 units), each statement
-// choosing only its unit length.
-export const MOTIF = [69, 74, 76, 81, 78];
-const CELL = [0, 2, 3, 4, 6]; // onsets in units
-const motifAt = (t0, unit, n = 5) => CELL.slice(0, n).map((u) => t0 + u * unit);
+export const MOTIF = [64, 69, 72, 71, 68, 69];
+const CELL = [0, 1, 1.5, 2, 3, 4];
+const motifAt = (t0, unit, n = 6) => CELL.slice(0, n).map((u) => t0 + u * unit);
 
 function plan(sb) {
   const { S, hit, at, cue, end } = clock(sb);
   const t = (id, k) => S[id][k];
-  // chords: t (when it should be fully there), bass, pad voices, up (violins double these voices an octave up:
-  // true = the top two)
+  const chord = (time, name, up) => ({ t: time, bass: BASS[name], pad: CH[name].pad, root: CH[name].root, ...(up ? { up } : {}), name });
   const chords = [
-    { t: 0, bass: D2, pad: D_ADD9 },
-    { t: hit("rockies") + 0.1, bass: B1, pad: BM7 },
-    { t: at("rockies", 0.5), bass: G2, pad: G_ADD9 },
-    { t: hit("cities"), bass: D2, pad: D },
-    { t: at("cities", 0.35), bass: E2, pad: EM7 },
-    { t: t("cities", "t1") - 1.6, bass: A1, pad: ASUS }, // bass falls to A1 against the rising top (no hidden octaves)
-    { t: t("cities", "t1") - 0.9, bass: A1, pad: A },
-    { t: t("lenses", "t0"), bass: D2, pad: D_ADD9, up: true },
-    { t: cue("lenses", 1, 2.3), bass: B1, pad: BM7, up: true },
-    { t: cue("lenses", 2, 3.8), bass: G2, pad: G_ADD9, up: true },
-    { t: t("lenses", "t1") - 0.9, bass: A2, pad: A, up: true }, // G → A → D/F#: contrary motion against the bass
-    { t: t("improvements", "t0"), bass: FS2, pad: D, up: [3] }, // no violin F#: the third is already in the bass
-    { t: cue("improvements", 1, 1.85), bass: G2, pad: G_ADD9, up: true },
-    { t: cue("improvements", 3, 3.25), bass: E2, pad: EM7, up: true },
-    { t: t("improvements", "t1") - 0.6, bass: A1, pad: ASUS, up: true },
-    { t: t("city", "t0") + 0.2, bass: D2, pad: DMAJ9 },
-    { t: cue("city", 0, 1.1), bass: G2, pad: GMAJ9 },
-    { t: at("city", 0.64), bass: B1, pad: GMAJ9 },
-    { t: t("city", "t1") - 0.9, bass: A2, pad: ASUS9 },
-    { t: hit("trade"), bass: G2, pad: G_ADD9, up: true },
-    { t: at("trade", 0.43), bass: A2, pad: ASUS, up: true },
-    { t: t("trade", "t1") - 0.85, bass: A2, pad: A, up: true },
-    { t: t("end", "t0"), bass: D2, pad: D, up: true, last: true },
+    chord(0, "Am"),
+    chord(hit("tatry") + 0.1, "F"),
+    chord(at("tatry", 0.5), "C"),
+    chord(hit("warszawa"), "G"),
+    chord(at("warszawa", 0.5), "Dm"),
+    chord(t("warszawa", "t1") - 1.0, "E"),
+    chord(t("lenses", "t0"), "Am", true),
+    chord(cue("lenses", 1, 2.3), "F", true),
+    chord(cue("lenses", 2, 3.8), "C", true),
+    chord(t("lenses", "t1") - 0.9, "G", true),
+    chord(t("layers", "t0"), "Am", true),
+    chord(cue("layers", 1, 1.85), "F", true),
+    chord(cue("layers", 3, 3.25), "Dm", true),
+    chord(t("layers", "t1") - 0.7, "E", true),
+    chord(t("city", "t0") + 0.2, "Am9"),
+    chord(cue("city", 0, 1.1), "F"),
+    chord(at("city", 0.6), "Em"),
+    chord(t("city", "t1") - 0.9, "E"),
+    chord(hit("corridors"), "F", true),
+    chord(at("corridors", 0.45), "G", true),
+    chord(t("corridors", "t1") - 0.85, "E", true),
+    chord(t("end", "t0"), "A", true),
   ];
-  // timpani-like hits: [time, midi, velocity]. The lenses cut is an accent (the chord lands with it, the strings dip
-  // just before it); the improvements cut is camera-continuous and has none.
   const timp = [
-    [0.04, D2, 0.26],
-    [hit("rockies"), B1 + 12, 0.4],
-    [hit("cities"), D2, 0.8],
-    [t("lenses", "t0"), D2, 0.64],
-    [hit("trade"), G2, 0.82],
-    [t("end", "t0"), D2, 0.9],
+    [0.04, A1, 0.26],
+    [hit("tatry"), A1 + 12, 0.4],
+    [hit("warszawa"), A1 + 12, 0.8],
+    [t("lenses", "t0"), A1 + 12, 0.64],
+    [hit("corridors"), E2, 0.82],
+    [t("end", "t0"), A1 + 12, 0.9],
   ];
-  // soft noise swells into the big cuts: [hit time, length, level]
-  const risers = [[hit("cities"), 0.7, 1], [hit("trade"), 0.8, 1], [t("end", "t0"), 0.9, 0.55]]; // softer under the horn
-  // bells / chimes: [time, midi, velocity, decay scale]
+  const risers = [[hit("warszawa"), 0.7, 1], [hit("corridors"), 0.8, 1], [t("end", "t0"), 0.9, 0.55]];
   const bells = [];
-  // title: the motif's first three notes, softly
-  motifAt(0.3, 0.35, 3).forEach((x, i) => bells.push([x, MOTIF[i], i ? 0.5 : 0.55, i === 2 ? 1.6 : 1.3]));
+  motifAt(0.3, BEAT * 0.7, 3).forEach((x, i) => bells.push([x, MOTIF[i], i ? 0.5 : 0.55, i === 2 ? 1.6 : 1.3]));
   bells.push(
-    // new lenses
-    [cue("lenses", 1, 2.3), 78, 0.45, 1], [cue("lenses", 2, 3.8), 83, 0.42, 1],
-    // map layers appearing (roads, hubs, military, wonders), climbing the D pentatonic
-    [cue("improvements", 0, 1.15), 81, 0.5, 1], [cue("improvements", 1, 1.85), 83, 0.5, 1],
-    [cue("improvements", 2, 2.55), 86, 0.5, 1], [cue("improvements", 3, 3.25), 88, 0.55, 1.2],
-    [cue("improvements", 3, 3.25) + 0.11, 93, 0.25, 1.2],
-    // the city screen opening
-    [cue("city", 0, 1.1), 86, 0.35, 1.2],
+    [cue("lenses", 1, 2.3), 76, 0.45, 1], [cue("lenses", 2, 3.8), 81, 0.42, 1],
+    [cue("layers", 0, 1.15), 76, 0.5, 1], [cue("layers", 1, 1.85), 79, 0.5, 1],
+    [cue("layers", 2, 2.55), 81, 0.5, 1], [cue("layers", 3, 3.25), 84, 0.55, 1.2],
+    [cue("layers", 3, 3.25) + 0.11, 88, 0.25, 1.2],
+    [cue("city", 0, 1.1), 84, 0.35, 1.2],
   );
-  // ... then the motif echoed quietly
-  motifAt(cue("city", 1, 1.3) + 0.9, 0.3, 3).forEach((x, i) => bells.push([x, MOTIF[i], i ? 0.3 : 0.32, i === 2 ? 1.5 : 1.2]));
-  // horn lines: [time, midi, length, velocity]. The horn sits an octave above the pad brass so the line reads.
-  const horn = [];
-  const lu = 0.25;
-  motifAt(t("lenses", "t0") + 0.08, lu, 3).forEach((x, i) => horn.push([x, MOTIF[i], i === 2 ? 1.2 : (CELL[i + 1] - CELL[i]) * lu + 0.06, 0.5]));
-  // the whole motif as a pickup across the end of trade, its last note (F#, the third of D) landing on the end card
-  // with the timpani, then held while the chord rings out
-  const e0 = t("end", "t0"), eu = 0.26, lastEnd = end - 1.0;
-  const eon = motifAt(e0 - CELL[4] * eu, eu);
-  MOTIF.forEach((m, i) => {
-    const len = i === 4 ? lastEnd - e0 : eon[i + 1] - eon[i] + 0.06;
-    horn.push([eon[i], m, len, i === 4 ? 0.72 : 0.66]);
-    bells.push([eon[i], m, i === 4 ? 0.62 : 0.5, i === 4 ? 1.8 : 1.1]);
-  });
-  // bus levels over time (the dynamic arc): [time, level]
-  const city0 = t("city", "t0"), lens0 = t("lenses", "t0"), wond = cue("improvements", 3, 3.25);
-  const levels = {
-    strings: [[0, 0.2], [t("rockies", "t0"), 0.26], [hit("rockies") + 0.8, 0.52], [hit("cities"), 0.56], [lens0 - 0.4, 0.62],
-      [lens0 - 0.02, 0.5], [lens0 + 0.35, 0.8], [t("improvements", "t0"), 0.82], [t("improvements", "t1") - 0.3, 0.92],
-      [city0 + 0.6, 0.3], [t("city", "t1") - 0.5, 0.38], [hit("trade"), 0.85], [t("end", "t0"), 1.0], [end, 1.0]],
-    brass: [[0, 0], [hit("cities"), 0], [hit("cities") + 1.2, 0.35], [lens0 - 0.4, 0.45], [lens0 - 0.02, 0.38], [lens0 + 0.4, 0.6],
-      [t("improvements", "t0"), 0.58], [wond, 0.72], [t("improvements", "t1") - 0.4, 0.68],
-      [city0 + 0.8, 0], [t("city", "t1") - 0.4, 0], [hit("trade") + 0.5, 0.75], [t("end", "t0"), 1.0], [end, 1.0]],
-    drone: [[0, 0.32], [hit("rockies"), 0.7], [lens0, 0.85], [city0 + 0.5, 0.5], [t("end", "t0"), 1], [end, 1]],
+  motifAt(cue("city", 1, 1.3) + 0.9, BEAT * 0.6, 3).forEach((x, i) => bells.push([x, MOTIF[i], i ? 0.3 : 0.32, i === 2 ? 1.5 : 1.2]));
+  const chordAt = (time) => chords.filter((c) => c.t <= time).pop() ?? chords[0];
+  const lilt = (a, b) => {
+    for (let bar = a; bar < b; bar += 3 * BEAT) {
+      const c = chordAt(bar);
+      const top = c.pad.map((m) => m + 12).filter((m) => isRootOrFifth(c, m - 12));
+      bells.push([bar + BEAT, top[0] ?? c.pad[3] + 12, 0.2, 0.3], [bar + 2 * BEAT, top[1] ?? top[0] ?? c.pad[3] + 12, 0.13, 0.3]);
+    }
   };
-  return { chords, timp, risers, bells, horn, levels, end, lastEnd, fadeFrom: end - 0.65 };
+  lilt(t("lenses", "t0") + 0.4, t("city", "t0") - 0.5);
+  lilt(hit("corridors") + 0.2, t("corridors", "t1") - 0.9);
+  const horn = [];
+  const lu = BEAT / 2;
+  motifAt(t("lenses", "t0") + 0.08, lu, 3).forEach((x, i) => horn.push([x, MOTIF[i], i === 2 ? 1.2 : (CELL[i + 1] - CELL[i]) * lu + 0.06, 0.5]));
+  const e0 = t("end", "t0"), eu = BEAT * 0.55, lastEnd = end - 1.6;
+  const eon = motifAt(e0 - CELL[5] * eu, eu);
+  MOTIF.forEach((m, i) => {
+    const len = i === 5 ? lastEnd - e0 : eon[i + 1] - eon[i] + 0.06;
+    horn.push([eon[i], m, len, i === 5 ? 0.72 : 0.66]);
+    bells.push([eon[i], m, i === 5 ? 0.62 : 0.5, i === 5 ? 1.8 : 1.1]);
+  });
+  const city0 = t("city", "t0"), lens0 = t("lenses", "t0"), wond = cue("layers", 3, 3.25);
+  const levels = {
+    strings: [[0, 0.2], [t("tatry", "t0"), 0.26], [hit("tatry") + 0.8, 0.52], [hit("warszawa"), 0.56], [lens0 - 0.4, 0.62],
+      [lens0 - 0.02, 0.5], [lens0 + 0.35, 0.8], [t("layers", "t0"), 0.82], [t("layers", "t1") - 0.3, 0.92],
+      [city0 + 0.6, 0.3], [t("city", "t1") - 0.5, 0.38], [hit("corridors"), 0.85], [t("end", "t0"), 1.0], [end, 1.0]],
+    brass: [[0, 0], [hit("warszawa"), 0], [hit("warszawa") + 1.2, 0.35], [lens0 - 0.4, 0.45], [lens0 - 0.02, 0.38], [lens0 + 0.4, 0.6],
+      [t("layers", "t0"), 0.58], [wond, 0.72], [t("layers", "t1") - 0.4, 0.68],
+      [city0 + 0.8, 0], [t("city", "t1") - 0.4, 0], [hit("corridors") + 0.5, 0.75], [t("end", "t0"), 1.0], [end, 1.0]],
+    drone: [[0, 0.32], [hit("tatry"), 0.7], [lens0, 0.85], [city0 + 0.5, 0.5], [t("end", "t0"), 1], [end, 1]],
+  };
+  return { chords, timp, risers, bells, horn, levels, end, lastEnd, fadeFrom: end - 2.4 };
 }
 
-// --- instruments ---------------------------------------------------------------------------------------------------
-
-/** Raised-cosine ramp from a to b (click-free envelope segment). */
 function rc(a, b, n = 64) {
   const c = new Float32Array(n);
   for (let i = 0; i < n; i++) c[i] = a + (b - a) * (0.5 - 0.5 * Math.cos((Math.PI * i) / (n - 1)));
   return c;
 }
-/** A held note's envelope: rise over att from t0, hold, fall over rel from t1 (always back to exactly 0). */
 function sustainEnv(param, t0, t1, att, rel, peak) {
   att = Math.max(0.005, Math.min(att, t1 - t0));
   param.value = 0;
   param.setValueCurveAtTime(rc(0, peak), t0, att);
   param.setValueCurveAtTime(rc(peak, 0), Math.max(t1, t0 + att + 1e-3), rel);
 }
-/** A struck envelope as one curve: fast raised-cosine attack, exponential decay, faded to 0 over the last 15%. */
 function strikeEnv(param, t0, att, tau, len, peak) {
   const n = Math.max(32, Math.round(len * 1000));
   const c = new Float32Array(n);
@@ -188,17 +164,15 @@ function makeIR(ctx, rnd, seconds = 3.2) {
     let y = 0, e = 0;
     for (let i = pre; i < n; i++) {
       const tt = (i - pre) / SR;
-      const x = (rnd() * 2 - 1) * Math.exp(-tt / 0.45); // ~ -60 dB at 3.1 s (RT60 ≈ 3 s)
-      const k = 0.85 - 0.62 * Math.min(1, tt / 2.2); // the tail darkens as it decays
+      const x = (rnd() * 2 - 1) * Math.exp(-tt / 0.45);
+      const k = 0.85 - 0.62 * Math.min(1, tt / 2.2);
       y += k * (x - y);
       d[i] = y;
     }
-    // a few early reflections, slightly different per side
     for (let r = 0; r < 9; r++) {
       const at = pre + Math.round((0.006 + rnd() * 0.07) * SR);
       d[at] += (rnd() < 0.5 ? -1 : 1) * (0.25 + 0.3 * rnd()) * (1 - r / 12);
     }
-    // fade the last 30% to exactly zero; remove DC; then unit energy
     const f0 = Math.round(n * 0.7);
     for (let i = f0; i < n; i++) d[i] *= 0.5 + 0.5 * Math.cos((Math.PI * (i - f0)) / (n - f0));
     for (let i = 0; i < n; i++) e += d[i] * d[i];
@@ -216,8 +190,8 @@ class Synth {
     this.ctx = ctx;
     this.rnd = rnd;
     const hp = ctx.createBiquadFilter();
-    hp.type = "highpass"; hp.frequency.value = 38; hp.Q.value = 0.6; // below what laptops and phones reproduce anyway
-    const air = ctx.createBiquadFilter(); // a gentle lift for presence and air
+    hp.type = "highpass"; hp.frequency.value = 38; hp.Q.value = 0.6;
+    const air = ctx.createBiquadFilter();
     air.type = "highshelf"; air.frequency.value = 3000; air.gain.value = 2;
     this.master = ctx.createGain();
     air.connect(hp).connect(this.master).connect(ctx.destination);
@@ -228,18 +202,16 @@ class Synth {
     this.verb.buffer = makeIR(ctx, rnd);
     const wet = ctx.createGain();
     wet.gain.value = 0.5;
-    const verbIn = ctx.createBiquadFilter(); // keep the low end out of the reverb (no mud)
+    const verbIn = ctx.createBiquadFilter();
     verbIn.type = "highpass"; verbIn.frequency.value = 160; verbIn.Q.value = 0.5;
     verbIn.connect(this.verb).connect(wet).connect(air);
     this.verbIn = verbIn;
-    // white noise, shared by the percussion
     const nb = ctx.createBuffer(1, SR * 2, SR);
     const nd = nb.getChannelData(0);
     for (let i = 0; i < nd.length; i++) nd[i] = rnd() * 2 - 1;
     this.noise = nb;
     this.count = 0;
   }
-  /** A bus with its own level automation, reverb send and dry level. */
   bus(points, send, dry = 1) {
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(points[0][1], 0);
@@ -262,7 +234,6 @@ class Synth {
     this.count++;
     return o;
   }
-  /** Vibrato: a sine LFO in cents that fades in after `delay`. */
   vibrato(t0, t1, delay, cents, rate) {
     const l = this.osc("sine", rate, t0, t1);
     const g = this.ctx.createGain();
@@ -272,9 +243,6 @@ class Synth {
     l.connect(g);
     return g;
   }
-  /** Section strings: five saws at uneven, narrow detunes and levels spread across the stereo field (an ensemble,
-   *  not a supersaw), each with its own delayed vibrato at its own rate and phase (players are never in step), two
-   *  gentle low-passes and a slow attack. */
   strings(dest, m, t0, t1, { vel = 1, att = 0.8, rel = 1.3, bright = 1, pan = 0, spread = 1, vib = 4 } = {}) {
     const f = mtof(m), end = t1 + rel + 0.05;
     const out = this.ctx.createGain();
@@ -287,7 +255,6 @@ class Synth {
     lp1.connect(lp2).connect(out).connect(dest);
     [-7, -3, 0, 4, 8].forEach((dt, i) => {
       const o = this.osc("sawtooth", f, t0, end, (dt + (this.rnd() - 0.5) * 3) * spread);
-      // its own LFO, started at a random point in its cycle
       const rate = 4.5 + this.rnd() * 1.5;
       this.vibrato(Math.max(0, t0 - this.rnd() / rate), end, 0.4, vib * (0.6 + 0.5 * this.rnd()), rate).connect(o.detune);
       const g = this.ctx.createGain();
@@ -297,7 +264,6 @@ class Synth {
       o.connect(g).connect(p).connect(lp1);
     });
   }
-  /** Soft brass: two saws and a square, the low-pass opening with the swell. */
   brass(dest, m, t0, t1, { vel = 1, att = 0.9, rel = 1.1, pan = 0, bright = 1 } = {}) {
     const f = mtof(m), end = t1 + rel + 0.05;
     const out = this.ctx.createGain();
@@ -321,7 +287,6 @@ class Synth {
       o.connect(og).connect(lp);
     }
   }
-  /** Low strings + a sine an octave under them. */
   bass(dest, m, t0, t1, { vel = 1, att = 0.7, rel = 1.2 } = {}) {
     this.strings(dest, m, t0, t1, { vel: vel * 1.05, att, rel, bright: 0.6, pan: 0, spread: 0.3, vib: 2.5 });
     const f = mtof(m), end = t1 + rel + 0.05;
@@ -329,8 +294,6 @@ class Synth {
     sustainEnv(g.gain, t0, t1, att, rel, vel * 0.035);
     this.osc("sine", f, t0, end).connect(g).connect(dest);
   }
-  /** Timpani-like hit: inharmonic membrane partials with a small pitch drop (a few tenths of a semitone, as a real
-   *  head settles), a filtered-noise mallet with a short bright stick-contact layer. */
   timp(dest, m, t, vel) {
     const f = mtof(m);
     const ratios = [1, 1.5, 1.98, 2.44, 2.9], amps = [1, 0.5, 0.3, 0.16, 0.08];
@@ -344,7 +307,7 @@ class Synth {
       strikeEnv(g.gain, t, 0.004, tau, len, vel * 0.27 * amps[i]);
       o.connect(g).connect(dest);
     });
-    if (vel > 0.6) { // weight under the big ones
+    if (vel > 0.6) {
       const len = 2.4;
       const o = this.osc("sine", f / 2, t, t + len + 0.02);
       o.frequency.setValueAtTime(f * 0.505, t);
@@ -362,7 +325,6 @@ class Synth {
     n.connect(bp).connect(g).connect(dest);
     n.start(t, this.rnd());
     n.stop(t + 0.32);
-    // stick contact
     const n2 = this.ctx.createBufferSource();
     n2.buffer = this.noise;
     const bp2 = this.ctx.createBiquadFilter();
@@ -373,7 +335,6 @@ class Synth {
     n2.start(t, this.rnd());
     n2.stop(t + 0.08);
   }
-  /** Bell / chime: struck sine partials at bell-like inharmonic ratios, a detuned twin for a slow shimmer. */
   bell(dest, m, t, vel, decay = 1) {
     const f = mtof(m);
     const p = this.ctx.createStereoPanner();
@@ -390,7 +351,6 @@ class Synth {
       o.connect(g).connect(p);
     }
   }
-  /** A filtered-noise swell that rises into a hit and stops just after it. */
   riser(dest, t, len, vel = 1) {
     const t0 = Math.max(0, t - len);
     const n = this.ctx.createBufferSource();
@@ -415,8 +375,6 @@ class Synth {
     n.start(t0);
     n.stop(t + 0.1);
   }
-  /** The drone: a soft D pedal (two octaves of triangles) under a low-pass, breathing slowly. It steps back under
-   *  chords whose bass is not D (a low D against a low B, E or G only beats and muddies), per `duck` [[t, level]]. */
   drone(dest, fadeFrom, end, duck) {
     const lp = this.ctx.createBiquadFilter();
     lp.type = "lowpass"; lp.frequency.value = 420; lp.Q.value = 0.3;
@@ -424,7 +382,7 @@ class Synth {
     sustainEnv(g.gain, 0, fadeFrom, 0.3, end - fadeFrom - 0.05, 0.045);
     const breathe = this.osc("sine", 0.11, 0, end);
     const bg = this.ctx.createGain(), bm = this.ctx.createGain();
-    bg.gain.value = 0.2; // ±20 % before the envelope, so the envelope still ends at exactly 0
+    bg.gain.value = 0.2;
     breathe.connect(bg).connect(bm.gain);
     const dk = this.ctx.createGain();
     dk.gain.setValueAtTime(duck[0][1], 0);
@@ -434,7 +392,7 @@ class Synth {
       dk.gain.linearRampToValueAtTime(v, t);
     }
     lp.connect(bm).connect(dk).connect(g).connect(dest);
-    for (const [m, a, dt] of [[38, 1, 0], [50, 0.35, -3]]) {
+    for (const [m, a, dt] of [[45, 1, 0], [57, 0.35, -3]]) {
       const o = this.osc("triangle", mtof(m), 0, end, dt);
       const og = this.ctx.createGain();
       og.gain.value = a;
@@ -443,10 +401,6 @@ class Synth {
   }
 }
 
-// --- render --------------------------------------------------------------------------------------------------------
-
-/** opts (for checking the mix): {mute: [bus names: strings, brass, low, drone, perc, chimes, lead], master: false skips
- *  the loudness/limiter stage} */
 export async function buildScore(sb, opts = {}) {
   const P = plan(sb);
   const len = Math.round(SR * P.end);
@@ -455,7 +409,7 @@ export async function buildScore(sb, opts = {}) {
   const S = new Synth(ctx, rnd);
   const strings = S.bus(P.levels.strings, 0.55);
   const brass = S.bus(P.levels.brass, 0.5);
-  const low = S.bus(P.levels.strings.map(([t, v]) => [t, 0.08 + 0.72 * v]), 0.25); // the bass follows the strings' arc
+  const low = S.bus(P.levels.strings.map(([t, v]) => [t, 0.08 + 0.72 * v]), 0.25);
   const drone = S.bus(P.levels.drone, 0.15);
   const perc = S.bus([[0, 1]], 0.35);
   const chimes = S.bus([[0, 1]], 0.7, 0.9);
@@ -466,19 +420,13 @@ export async function buildScore(sb, opts = {}) {
 
   const duck = [];
   for (const c of P.chords) {
-    // the D pedal stays only under a D bass; under A it steps back, under anything else (F# included: a low D a
-    // third under F#2 is mud) it all but stops
-    const v = c.bass === D2 ? 1 : c.bass === A2 || c.bass === A1 ? 0.5 : 0.12;
+    const v = PEDAL[c.name];
     if (!duck.length || duck[duck.length - 1][1] !== v) duck.push([c.t, v]);
   }
   S.drone(drone, P.lastEnd, P.end, duck);
 
-  // Chords. A voice is held while its note stays and struck again only when it moves. A moving voice crossfades
-  // quickly (the new note starts 0.1 s early, the old one releases over 0.3 s from the change), so chords arrive
-  // clean and short chords really sound; only the last chord takes a long release, and the reverb does the rest.
   const LEAD = 0.1, XREL = 0.3;
   const nChords = P.chords.length;
-  /** Runs per voice from fn(chord) → notes (null = this voice rests in that chord): [[{m, t0, t1, k, enter, rel}]]. */
   const segs = (fn) => {
     const runs = [], open = [];
     P.chords.forEach((c, k) => {
@@ -486,7 +434,7 @@ export async function buildScore(sb, opts = {}) {
       const nv = Math.max(notes.length, open.length);
       for (let v = 0; v < nv; v++) {
         const m = notes[v] ?? null, cur = open[v];
-        if (cur && cur.m === m) continue; // tied
+        if (cur && cur.m === m) continue;
         if (cur) { cur.t1 = c.t - 0.02; cur.rel = m === null ? 0.6 : XREL; open[v] = null; }
         if (m === null) continue;
         const r = { m, t0: Math.max(0, c.t - (k === 0 ? 0 : LEAD)), t1: P.lastEnd, k, enter: !cur, rel: 1.3 };
@@ -502,12 +450,10 @@ export async function buildScore(sb, opts = {}) {
   segs((c) => c.pad).forEach((runs, v) => {
     for (const r of runs) S.strings(strings, r.m, r.t0, r.t1, { vel: 0.85, att: attOf(r, 0.75), rel: r.rel, pan: pans[v] });
   });
-  // violins an octave up
   segs((c) => c.pad.map((m, v) => (upVoices(c).includes(v) ? m + 12 : null))).forEach((runs, v) => {
     for (const r of runs) S.strings(strings, r.m, r.t0, r.t1, { vel: 0.45, att: attOf(r, 0.9) + 0.1, rel: r.rel, bright: 1.05, pan: -pans[v] });
   });
-  // brass: root and fifth only
-  segs((c) => c.pad.map((m) => (isRootOrFifth(c.pad, m) ? m : null))).forEach((runs, v) => {
+  segs((c) => c.pad.map((m) => (isRootOrFifth(c, m) ? m : null))).forEach((runs, v) => {
     for (const r of runs) S.brass(brass, r.m, r.t0, r.t1, { vel: 0.8, att: r.k === nChords - 1 ? 0.6 : r.enter ? 0.9 : 0.5, rel: r.rel, pan: pans[v] * 0.6 });
   });
   segs((c) => [c.bass])[0].forEach((r) => S.bass(low, r.m, r.t0, r.t1, { vel: 0.9, att: r.k === 0 ? 0.5 : 0.45, rel: r.rel }));
@@ -520,7 +466,6 @@ export async function buildScore(sb, opts = {}) {
     S.brass(lead, m, t, t1, { vel: v * 2.1, att: 0.09, rel: t1 >= P.lastEnd ? 1.0 : 0.25, pan: 0.1, bright: 1.35 });
   }
 
-  // master: a short fade at the very end; the voices' own releases have already taken the chord most of the way
   const fadeLen = P.end - 0.02 - P.fadeFrom;
   S.master.gain.setValueAtTime(1, 0);
   S.master.gain.setValueCurveAtTime(rc(1, 0, 256), P.fadeFrom, fadeLen);
@@ -532,9 +477,6 @@ export async function buildScore(sb, opts = {}) {
   return { buffer, stats: { ...stats, renderMs, nodes: S.count, chords: P.chords.map((c) => +c.t.toFixed(2)), hits: P.timp.map((h) => +h[0].toFixed(3)), bells: P.bells.map((b) => +b[0].toFixed(3)) } };
 }
 
-// --- mastering: loudness, true peak, limiter -------------------------------------------------------------------
-
-/** BS.1770-4 K-weighting (48 kHz coefficients) of one channel. */
 function kWeight(x) {
   const y = new Float32Array(x.length);
   const st = [
@@ -555,7 +497,6 @@ function kWeight(x) {
   return y;
 }
 
-/** 4× oversampled peak (windowed-sinc interpolation), as an estimate of true peak. */
 function truePeak(x) {
   const taps = 12, R = 4;
   const k = [];
@@ -571,7 +512,6 @@ function truePeak(x) {
   let pk = 0;
   for (let i = 0; i < x.length; i++) {
     pk = Math.max(pk, Math.abs(x[i]));
-    // an inter-sample peak is never far above its neighbours: skip quiet stretches
     if (Math.max(Math.abs(x[i]), Math.abs(x[i + 1] || 0)) < pk * 0.5) continue;
     for (const ph of k) {
       let s = 0;
@@ -608,11 +548,8 @@ export function loudness(chs, sr = SR, withTruePeak = true) {
   return { lufs: gated.length ? lk(mean(gated)) : -Infinity, samplePeak: 20 * Math.log10(sp), truePeak: withTruePeak ? 20 * Math.log10(Math.max(...chs.map(truePeak))) : null };
 }
 
-/** Gain to the target loudness, then a look-ahead peak limiter (smooth gain, no clicks) under the true-peak
- *  ceiling; the gain is re-trimmed so the loudness still lands on target after limiting. */
 function master(buffer) {
   const out = [buffer.getChannelData(0), buffer.getChannelData(1)];
-  // DC: remove any offset (there should be none, the high-pass sees to that)
   for (const c of out) {
     let m = 0;
     for (let i = 0; i < c.length; i++) m += c[i];
@@ -632,21 +569,18 @@ function master(buffer) {
     else if (Math.abs(off) < 0.05) break;
     gainDb += off;
   }
-  // did it converge? (a miss would otherwise only show if someone reads the numbers)
   const masterOk = Math.abs(after.lufs - TARGET_LUFS) <= 0.3 && after.truePeak <= CEILING_DB + 0.01;
   if (!masterOk) console.warn(`score: mastering missed its targets (${after.lufs.toFixed(2)} LUFS, ${after.truePeak.toFixed(2)} dBTP)`);
   return { masterOk, inputLufs: +before.lufs.toFixed(2), gainDb: +gainDb.toFixed(2), limiterMaxGrDb: +maxGR.toFixed(2), lufs: +after.lufs.toFixed(2), truePeakDb: +after.truePeak.toFixed(2), samplePeakDb: +after.samplePeak.toFixed(2) };
 }
 
 function limit(chs, ceiling) {
-  const n = chs[0].length, W = Math.round(0.003 * SR); // 3 ms look-ahead
+  const n = chs[0].length, W = Math.round(0.003 * SR);
   const need = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const p = Math.max(Math.abs(chs[0][i]), Math.abs(chs[1][i]));
     need[i] = p > ceiling ? ceiling / p : 1;
   }
-  // g1[i] = min(need[i .. i+W]) (forward-looking minimum), g2 = moving average of g1 over W (a smooth ramp that
-  // reaches the minimum by the peak), then a slow release.
   const g1 = new Float32Array(n);
   const dq = [];
   for (let i = n - 1; i >= 0; i--) {
@@ -656,7 +590,7 @@ function limit(chs, ceiling) {
     g1[i] = need[dq[0]];
   }
   const rel = 1 - Math.exp(-1 / (0.12 * SR));
-  let sum = W, g = 1, maxGR = 0; // the window starts full of 1s
+  let sum = W, g = 1, maxGR = 0;
   for (let i = 0; i < n; i++) {
     sum += g1[i] - (i >= W ? g1[i - W] : 1);
     const g2 = Math.min(1, sum / W);
@@ -670,7 +604,6 @@ function limit(chs, ceiling) {
   return maxGR;
 }
 
-/** 24-bit PCM WAV of an AudioBuffer. */
 export function toWav(buffer) {
   const nch = buffer.numberOfChannels, n = buffer.length, bps = 3;
   const data = new Uint8Array(44 + n * nch * bps);

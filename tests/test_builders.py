@@ -1,5 +1,3 @@
-"""Builder discovery, dependency ordering, selection and staleness skipping."""
-
 import os
 import tempfile
 import time
@@ -49,6 +47,16 @@ class RealRegistryTest(unittest.TestCase):
                     self.assertLess(names.index(producer[req]), names.index(n), f"{producer[req]} before {n}")
         last = [n for n, m in BUILDERS.items() if getattr(m, "RUN_LAST", False)]
         self.assertEqual(names[len(names) - len(last):], last)
+
+
+class ProcessOrderTest(unittest.TestCase):
+    def test_pl_prg_is_processed_before_its_readers(self):
+        done = []
+        fakes = {sid: mock.Mock(process=lambda sid=sid: done.append(sid) or {}) for sid in ("pl_mon_weterani", "pl_prg", "pl_psp")}
+        with mock.patch.object(cli, "BY_ID", fakes), mock.patch.object(cli, "save_interim"):
+            cli.cmd_process([])
+        self.assertEqual(done[0], "pl_prg")
+        self.assertEqual(sorted(done), sorted(fakes))
 
 
 class PlanningTest(unittest.TestCase):
@@ -121,13 +129,13 @@ class PlanningTest(unittest.TestCase):
         self.assertEqual(self._build(), ["cat"], "up to date; RUN_LAST always runs")
         self.assertEqual(self._build(force=True), ["a", "b", "c", "cat"])
 
-        self._touch(cli.output_path("src2"), +50)  # newer input for c only
+        self._touch(cli.output_path("src2"), +50)
         self.assertEqual(self._build(), ["c", "cat"])
 
-        os.utime(self.code / "helper.py", (time.time() + 100, time.time() + 100))  # helper changed → a and c
+        os.utime(self.code / "helper.py", (time.time() + 100, time.time() + 100))
         self.assertEqual(self._build(), ["a", "b", "c", "cat"], "a's new _a makes b stale, b's _b makes c stale")
 
-        cli.output_path("c.json").unlink()  # missing output
+        cli.output_path("c.json").unlink()
         self.assertEqual(self._build(["c"]), ["c"])
 
     def test_missing_input_is_stale(self):
@@ -135,11 +143,8 @@ class PlanningTest(unittest.TestCase):
         self.assertTrue(cli.is_stale(self.builders["a"]))
 
 
-
 class OfflineCliTest(unittest.TestCase):
     def test_offline_fetch_checks_the_cache(self):
-        """--offline: 'fetch' (and the fetch step of 'all') calls each source with fetch.OFFLINE set, so
-        it only confirms the cache; a source with a missing file stops 'all' before processing."""
         calls = []
 
         def ok(force=False):
@@ -172,7 +177,7 @@ class OfflineCliTest(unittest.TestCase):
                 cli.main(["all", "--offline"])
             self.assertIn("m", str(cm.exception.code))
             proc.assert_not_called()
-            self.assertEqual([c[0] for c in calls], ["missing", "ok"])  # every source is checked
+            self.assertEqual([c[0] for c in calls], ["missing", "ok"])
 
 
 if __name__ == "__main__":

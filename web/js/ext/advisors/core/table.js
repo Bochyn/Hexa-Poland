@@ -1,15 +1,5 @@
-// Sortable, searchable, virtualised data table (handles all 3,100 counties smoothly).
-//
-// createTable(host, opts) → {setRows(rows), setColumns(cols), setHot(key, scroll), setSelected(Set|null), destroy, el}
-// opts:
-//   columns: [{key, label, value(row) → sortable value, text(row) → string, html?(row), align: "l"|"r",
-//              width ("1.4fr", "72px"), bar?: {max, color}, title?, tip?(row) → cell tooltip,
-//              hideBelow?: px (drop the column while the table is narrower)}]
-//   short: header html (may hold &shy; so a long word breaks with a hyphen); the header wraps to two lines.
-//   Left-aligned cells get a tooltip with their full text (for a name column: "name, sub" with row.full).
-//   rows, rowKey(row) = row.key, sort: {key, dir: "asc"|"desc"}, maxHeight = 340, rowH = 28,
-//   search: placeholder text (adds a name filter), searchText(row) = row.name, rank (show the position)
-//   onHover(row|null), onClick(row), caption (aria label), empty (text when no rows)
+import { t } from "../../../i18n.js";
+import { int } from "../../../format.js";
 import { esc, fin, rafThrottle, onWidth } from "./util.js";
 
 export function createTable(host, opts) {
@@ -31,7 +21,7 @@ export function createTable(host, opts) {
     <div class="adv-thead" role="row"></div>
     <div class="adv-tbody" role="rowgroup" tabindex="-1"><div class="adv-tspace"></div></div>`;
   root.setAttribute("role", "table");
-  root.setAttribute("aria-label", opts.caption || "Data table");
+  root.setAttribute("aria-label", opts.caption || t("adv.c.table"));
   host.appendChild(root);
   width = Math.round(root.clientWidth) || 0;
   cols = visibleCols();
@@ -48,13 +38,13 @@ export function createTable(host, opts) {
     head.innerHTML = `${opts.rank ? `<span class="th r" role="columnheader">#</span>` : ""}${cols.map((c) => {
       const s = sort?.key === c.key ? sort.dir : null;
       return `<span class="th ${c.align === "l" ? "l" : "r"}" role="columnheader" aria-sort="${s === "asc" ? "ascending" : s === "desc" ? "descending" : "none"}">
-        <button type="button" data-sort="${esc(c.key)}" title="${esc(c.title || `Sort by ${c.label}`)}">${c.short ? c.short : esc(c.label)}${s ? `<span class="arr" aria-hidden="true">${s === "asc" ? "▲" : "▼"}</span>` : ""}</button></span>`;
+        <button type="button" data-sort="${esc(c.key)}" title="${esc(c.title || t("adv.c.sort_by", { label: c.label }))}">${c.short ? c.short : esc(c.label)}${s ? `<span class="arr" aria-hidden="true">${s === "asc" ? "▲" : "▼"}</span>` : ""}</button></span>`;
     }).join("")}`;
   }
 
   function compute() {
     const q = query.trim().toLowerCase();
-    const txt = opts.searchText || ((r) => `${r.full || r.name || ""} ${r.name || ""} ${r.sub || ""}`);
+    const txt = opts.searchText || ((r) => `${r.full || r.name || ""} ${r.name || ""} ${r.seat || ""} ${r.sub || ""}`);
     view = q ? all.filter((r) => txt(r).toLowerCase().includes(q)) : [...all];
     const c = sort && cols.find((x) => x.key === sort.key);
     if (c) {
@@ -63,12 +53,12 @@ export function createTable(host, opts) {
       view.sort((a, b) => {
         const va = val(a), vb = val(b);
         const na = va == null || (typeof va === "number" && !fin(va)), nb = vb == null || (typeof vb === "number" && !fin(vb));
-        if (na || nb) return na === nb ? 0 : na ? 1 : -1; // nulls last either way
+        if (na || nb) return na === nb ? 0 : na ? 1 : -1;
         if (typeof va === "string" || typeof vb === "string") return dir * String(va).localeCompare(String(vb));
         return dir * (va - vb);
       });
     }
-    if (cnt) cnt.textContent = `${view.length.toLocaleString("en-US")} of ${all.length.toLocaleString("en-US")}`;
+    if (cnt) cnt.textContent = t("adv.c.of", { n: int(view.length), total: int(all.length) });
     const maxH = opts.maxHeight || 340;
     const h = Math.min(maxH, Math.max(rowH * 2, view.length * rowH + 2));
     body.style.height = `${h}px`;
@@ -99,7 +89,7 @@ export function createTable(host, opts) {
         return `<span class="td ${c.align === "l" ? "l" : "r"}${c.bar ? " hasbar" : ""}" role="cell"${tip ? ` title="${esc(tip)}"` : ""}>${inner}</span>`;
       }).join("")}</div>`;
     }
-    space.innerHTML = html || `<div class="adv-empty pad">${esc(opts.empty || "No rows.")}</div>`;
+    space.innerHTML = html || `<div class="adv-empty pad">${esc(opts.empty || t("adv.c.no_rows"))}</div>`;
   }
 
   body.addEventListener("scroll", rafThrottle(() => renderRows()), { passive: true });
@@ -137,9 +127,8 @@ export function createTable(host, opts) {
     const r = rowFromEvent(e);
     if (r) opts.onClick?.(r);
   });
-  // Keyboard: the body is focusable; arrows move the hot row, Enter opens it.
   body.tabIndex = 0;
-  body.setAttribute("aria-label", `${opts.caption || "Table"}: use the arrow keys to move between rows and Enter to open one`);
+  body.setAttribute("aria-label", t("adv.c.table_keys", { caption: opts.caption || t("adv.c.table") }));
   body.addEventListener("keydown", (e) => {
     if (!view.length) return;
     let i = view.findIndex((r) => String(keyOf(r)) === String(hot));
@@ -173,7 +162,6 @@ export function createTable(host, opts) {
 
   renderHead();
   compute();
-  // Columns marked hideBelow come and go with the table's width.
   const stopW = onWidth(root, (w) => {
     width = w;
     const next = visibleCols();

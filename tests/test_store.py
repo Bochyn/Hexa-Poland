@@ -1,5 +1,3 @@
-"""core.store: atomic writes and the "_files" convention."""
-
 import json
 import os
 import tempfile

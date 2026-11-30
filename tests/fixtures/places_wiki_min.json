@@ -1,0 +1,13 @@
+{
+  "version": 1, "vintage": "Wikipedia, test", "sources": ["wikipedia"],
+  "license": "CC BY-SA 4.0", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "share_alike": "Quotes are shared under the same licence.", "share_alike_pl": "Cytaty są na tej samej licencji.",
+  "authors": "authors: the article's contributors", "authors_pl": "autorzy: współtwórcy artykułu",
+  "rule": "The first sentence of the lead.", "rule_pl": "Pierwsze zdanie wstępu.",
+  "quotes": {
+    "airport:EPWA": {
+      "pl": {"title": "Port lotniczy Warszawa-Okęcie", "oldid": 123, "text": "Port lotniczy w Warszawie.", "url": "https://pl.wikipedia.org/w/index.php?title=Port_lotniczy_Warszawa-Ok%C4%99cie&oldid=123"},
+      "en": null
+    }
+  }
+}

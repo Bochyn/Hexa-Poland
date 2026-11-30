@@ -1,0 +1,69 @@
+place_id	qid	reason	checked	date
+coal_plant:krakow-leg	Q9252391	Label Elektrociepłownia Kraków, coal-fired plant in Łęg, 0.5 km; the other Kraków candidates are older or different buildings	two models	2026-11-29
+coal_plant:karolin	none	Candidate Q97173262 has no label or description; the only other candidate is a different plant (EC Garbary) 3.75 km away	two models	2026-11-29
+coal_plant:mondi-swiecie	none	Only candidate Q97173510 has no label or description, so it cannot be tied to the Mondi plant	two models	2026-11-29
+coal_plant:ec-lodz-3	none	Only candidate is Farbiarnia z elektrownią, a dye works with a power station of another factory	two models	2026-11-29
+gas_plant:plock	none	Two unlabelled power-unit candidates at 0.79 and 1.32 km; cannot tell which, if either, is the plant	two models	2026-11-29
+gas_plant:ec-wloclawek	none	Two unlabelled power-unit candidates at 0.9 and 2.0 km; cannot tell which, if either, is the plant	two models	2026-11-29
+coal:dab	none	No candidate name matches Dąb; only Janina mine at 4.71 km	two models	2026-11-29
+coal:rydultowy-1	none	Numbered deposit name; two mines (Rydułtowy-Anna, Rydułtowy) both plausible at about 2.4 km, cannot tell	two models	2026-11-29
+coal:laziska	none	No candidate name matches Łaziska; Bolesław Śmiały and Budryk are different mines	two models	2026-11-29
+coal:knurow	Q11743369	Exact name KWK Knurów (mine, 0.91 km); the merged Knurów-Szczygłowice is a different name	two models	2026-11-29
+coal:murcki	Q6937581	Exact name KWK Murcki (mine, 2.34 km); Murcki-Staszic is a 2010 merger with a different name	two models	2026-11-29
+coal:sosnica	Q21169771	Exact name KWK Sośnica (mine in Gliwice, 1.74 km); Sośnica-Makoszowy is a different mine	two models	2026-11-29
+coal:silesia	Q11743403	Exact name Silesia, 1.11 km; same mine as unlabelled duplicate Q28842000 at 1.1 km, this item has the Polish article	two models	2026-11-29
+coal:zabrze-bielszowice	none	No exact name match; KWK Bielszowice and KWK Ruda are partial matches only	two models	2026-11-29
+coal:szczyglowice	Q7664446	Exact name KWK Szczygłowice (mine, 0.51 km); Knurów-Szczygłowice at 4.66 km has a different name	two models	2026-11-29
+coal:brzezinka-1	none	Candidate has no label, only a description of a former mine in Mysłowice; name cannot be checked	two models	2026-11-29
+coal:wisla-i-i-wisla-ii-1	none	No name match; only Janina mine at 4.51 km	two models	2026-11-29
+coal:borynia	Q3507252	Exact name KWK Borynia (mine, 0.51 km); Borynia-Zofiówka is a 2013 merger with a different name	two models	2026-11-29
+coal:staszic	Q7602957	Exact name KWK Staszic (mine, 0.56 km); Staszic-Wujek and Murcki-Staszic have different names	two models	2026-11-29
+coal:zofiowka	Q3507833	Exact name KWK Zofiówka (mine, 0.3 km); Borynia-Zofiówka has a different name	two models	2026-11-29
+coal:bzie-debina-2-zachod	none	No name match; Moszczenica and Zofiówka are different mines	two models	2026-11-29
+coal:smilowice	none	No name match; only Halemba mine at 4.25 km	two models	2026-11-29
+coal:bytom-iii	none	No candidate name matches Bytom III; Bobrek, Centrum, Miechowice and others are different mines	two models	2026-11-29
+coal:chudow-paniowy-1	none	No name match; only Budryk mine at 4.95 km	two models	2026-11-29
+coal:wujek	Q1783873	Exact name KWK Wujek (mine, 0.69 km); Staszic-Wujek is a 2021 merger with a different name	two models	2026-11-29
+coal:wujek-czesc-stara-ligota	none	Deposit name has a suffix the Wujek mine article lacks, and the nearest mine candidates are different mines, so the link is uncertain.	two models	2026-11-29
+coal:bytom-i-1	none	No candidate name matches the deposit name Bytom I-1; the nearby mines are different mines.	two models	2026-11-29
+coal:bobrek-miechowice-1	none	Deposit name combines Bobrek and Miechowice, and both mine candidates are plausible, so it cannot be told apart.	two models	2026-11-29
+coal:heddi-ii	none	Both candidates are Lower Silesian mines with English names only, and neither name matches Heddi II.	two models	2026-11-29
+copper:radwanice-wschod	none	Only candidate is the company mine article (OZG Polkowice-Sieroszowice) with a different name, 4.69 km away.	two models	2026-11-29
+national_park:tatrzanski	Q609353	Polish label matches exactly, class national park, Polish park article, 1.89 km.	two models	2026-11-29
+national_park:karkonoski	Q621423	Polish label matches exactly, class national park, Polish park article, 1.89 km; Czech candidate rejected.	two models	2026-11-29
+national_park:pieninski	Q625500	Polish label matches exactly, class national park of Poland, 1.66 km; Slovak candidate rejected.	two models	2026-11-29
+research_university:umb	none	Candidates are Politechnika Białostocka and Uniwersytet w Białymstoku; neither is the Medical University.	two models	2026-11-29
+unesco:1715	none	Only candidate is the Śródmieście district of Gdynia, not the UNESCO property.	two models	2026-11-29
+memorial:31	Q7341	Item for the Auschwitz camp complex (WHC 31 property) at Oświęcim, its Polish article is Auschwitz-Birkenau; the museum is only the managing institution	two models	2026-11-29
+technical_monument:8429	Q28840209	Polish label matches the paper mill, class mill, 0.02 km from our point.	two models	2026-11-29
+technical_monument:8451	Q642455	Polish article describes the Zespół Stacji Filtrów water filters, class water works, 0.12 km.	two models	2026-11-29
+technical_monument:15183	Q597596	Polish label Radiostacja gliwicka matches, article describes the monument complex, 0.05 km.	two models	2026-11-29
+technical_monument:15484	none	Only candidate is the Stare Miasto district, not the shipyard.	two models	2026-11-29
+monument_1994:8406	Q573920	Jasna Góra monastery of the Pauline order in Częstochowa, 0.13 km, matches the monastery complex.	two models	2026-11-29
+monument_1994:8445	Q478321	Cathedral basilica of Frombork, 0.03 km, is the cathedral complex.	two models	2026-11-29
+monument_1994:8452	none	Only candidate is the Stare Miasto district; the monument covers the whole city within the 17th-century fortifications.	two models	2026-11-29
+monument_1994:8442	Q1236543	Primatial cathedral basilica in Gniezno, 0.02 km, is the cathedral.	two models	2026-11-29
+monument_1994:8404	Q866393	Polish article describes the Biskupin settlement archaeological site, 0.27 km.	two models	2026-11-29
+monument_1994:8436	Q9390514	Label matches the historic centre complex, monument class, 0.35 km; Stare Miasto candidate rejected as a district.	two models	2026-11-29
+monument_1994:8413	Q4180580	Label matches Ostrów Lednicki island, 0.06 km.	two models	2026-11-29
+coal_plant:kozienice	Q1786153	quote rejected: article is about the company; item is the Kozienice coal plant	two models	2026-11-29
+national_park:slowinski	Q1572525	Polish label matches exactly, class national park in Poland; no distance given.	two models	2026-11-29
+national_park:poleski	Q625105	Polish label matches exactly, class national park in Poland; no distance given.	two models	2026-11-29
+military_airfield:cewice	none	No candidate names Cewice.	two models	2026-11-29
+military_airfield:darlowo	Q11683620	Text says the naval air base is stationed "na dwóch lotniskach: w Siemirowicach i Darłowie" (at airfields in Darłowo).	two models	2026-11-29
+military_airfield:deblin	none	No candidate names Dęblin.	two models	2026-11-29
+military_airfield:inowroclaw	none	No candidate names Inowrocław.	two models	2026-11-29
+military_airfield:krakow-balice	Q9136339	Description says the air base is "usytuowana w Krakowie-Balicach" (located in Kraków-Balice).	two models	2026-11-29
+military_airfield:malbork	Q16483141	Text says the air base is "ok. 7 km na wschód od centrum Malborka" (about 7 km east of Malbork).	two models	2026-11-29
+military_airfield:miroslawiec	Q4548779	Text says the air base operated "w Mirosławcu" (in Mirosławiec).	two models	2026-11-29
+military_airfield:minsk-mazowiecki	Q16483207	Text says it is the air base "w Mińsku Mazowieckim" (in Mińsk Mazowiecki).	two models	2026-11-29
+military_airfield:oksywie	none	Candidate text names only Gdynia Babie Doły and the adjective Oksywska, not Oksywie itself	two models	2026-11-29
+military_airfield:powidz	none	Text names Powidz only in the unit name, not as the base location	two models	2026-11-29
+military_airfield:poznan-krzesiny	Q4634807	Text says the air base is "zlokalizowana w południowo-wschodniej części Poznania" (in south-east Poznań).	two models	2026-11-29
+military_airfield:pruszcz-gdanski	Q9133778	Text says the air base is "na południowy wschód od Pruszcza Gdańskiego" (south-east of Pruszcz Gdański).	two models	2026-11-29
+military_airfield:radom	none	No candidate names Radom.	two models	2026-11-29
+military_airfield:tomaszow-mazowiecki	none	No candidate names Tomaszów Mazowiecki.	two models	2026-11-29
+military_airfield:wroclaw-strachowice	Q9132989	Text says the air base operated "na lotnisku Wrocław-Strachowice" (at Wrocław-Strachowice airfield).	two models	2026-11-29
+military_airfield:lask	Q16483583	Text says the air base is located "na południowy wschód od Łasku" (south-east of Łask).	two models	2026-11-29
+military_airfield:leczyca	none	No candidate names Łęczyca.	two models	2026-11-29
+military_airfield:swidwin	Q9130933	Current 21st Tactical Air Base, described as air base near Świdwin; Q9130935 is the 1999-2010 unit	two models	2026-11-29

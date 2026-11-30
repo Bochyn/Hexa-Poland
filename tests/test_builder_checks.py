@@ -1,5 +1,3 @@
-"""Builder-level checks (check(web_dir) in pipeline/build modules) and categorical lenses in pipeline.check."""
-
 import copy
 import json
 import tempfile
@@ -8,7 +6,7 @@ from pathlib import Path
 
 from pipeline import check
 
-from test_check import dataset
+from test_check import dataset, fill_pl, fixture_country
 
 
 def write(web, interim, tmp):
@@ -29,7 +27,8 @@ class BuilderChecksTest(unittest.TestCase):
             web, interim = dataset()
         with tempfile.TemporaryDirectory() as tmp:
             wd, idir = write(web, interim, tmp)
-            return check.run(wd, idir, quiet=True, builder_checks_=checks)
+            with fixture_country():
+                return check.run(wd, idir, quiet=True, builder_checks_=checks)
 
     def test_lines_are_added_with_the_builder_name(self):
         seen = []
@@ -77,8 +76,10 @@ class BuilderChecksTest(unittest.TestCase):
             self.assertTrue(callable(getattr(__import__(f"{b.__name__}.{name}", fromlist=["check"]), "check")))
 
     def test_real_builder_checks_do_not_fail_on_a_dataset_without_their_files(self):
-        # A builder's check() must report its missing output as a NOTE, never a FAIL or WARN (see check.py).
-        rep = self.run_with(None)
+        web, interim = dataset()
+        for name in ("cities.json", "metros.json", "states.json", "resources.json", "counties.json", "lenses.json"):
+            web[name] = None
+        rep = self.run_with(None, web, interim)
         names = {n for n, _ in check.builder_checks()}
         bad = [(lv, m) for lv, m in rep.lines if lv in ("FAIL", "WARN") and m.split(":")[0] in names]
         self.assertEqual(bad, [])
@@ -92,14 +93,17 @@ class CategoricalLensTest(unittest.TestCase):
                 "categories": [{"id": "a", "name": "A", "color": "#aa0000"}, {"id": "b", "name": "B", "color": "#00aa00"},
                                {"id": "c", "name": "C", "color": "#0000aa"}],
                 "note": "Counts congregations' adherents, not residents' beliefs.",
-                "higher_is": "neutral", "source": "acs_5yr", "description": "d", "values": [0, 1, None, 2, None, None]}
+                "higher_is": "neutral", "source": "pl_nsp_wyznania", "year": 2021, "level": "gmina", "description": "d",
+                "values": [0, 1, None, 2, None, None]}
 
     def run_lens(self, lens):
         web, interim = dataset()
         web["lenses.json"]["lenses"].append(lens)
+        fill_pl("lenses.json", web["lenses.json"])
         with tempfile.TemporaryDirectory() as tmp:
             wd, idir = write(web, interim, tmp)
-            return check.run(wd, idir, quiet=True, builder_checks_=[])
+            with fixture_country():
+                return check.run(wd, idir, quiet=True, builder_checks_=[])
 
     def fails(self, rep):
         return [m for lv, m in rep.lines if lv == "FAIL"]

@@ -1,16 +1,7 @@
-// Hand-written charts for the advisor dashboards (HTML bars and SVG; no libraries).
-//
-//   barList(host, opts)        horizontal bars (optionally diverging), one button per row
-//   stackedBars(host, opts)    one stacked bar per row (parts by key), absolute or normalised to 100%
-//   shareBar(host, opts)       a single stacked share bar with a swatch legend
-//   donut(host, opts)          SVG donut with a centre label
-//   histogram(host, opts)      SVG histogram (linear or log bins) with hoverable bins
-//   smallMultiples(host, opts) a grid of small panels
-//   rampLegend / swatchLegend / sizeLegend → HTML strings
-// Every chart calls opts.onHover(item | null) and opts.onClick(item) and returns {setHot(key), el, ...}.
+import { t } from "../../../i18n.js";
 import { esc, fin, clamp, scale, ticks, logTicks, rampColor } from "./util.js";
+import { SLATE_DEEP } from "../../../palette.js";
 
-/** Delegated hover / focus / click on [data-key] children. */
 function wire(root, find, { onHover, onClick }) {
   let cur = null;
   const set = (item) => {
@@ -44,12 +35,6 @@ const markHot = (root, key, cls = "hot") => {
   return n;
 };
 
-// --- bar list --------------------------------------------------------------------------------------------------
-
-/**
- * rows: [{key, label, sub, value, text, color, icon (html), tone: "good"|"bad"}]
- * opts: {diverging, max, onHover(row), onClick(row), selected (key), rank (show 1., 2., …), compact}
- */
 export function barList(host, opts) {
   const rows = opts.rows || [];
   const max = opts.max ?? Math.max(1e-12, ...rows.map((r) => Math.abs(r.value) || 0));
@@ -67,7 +52,7 @@ export function barList(host, opts) {
       <span class="lb">${esc(r.label)}${r.sub ? ` <span class="sub">${esc(r.sub)}</span>` : ""}</span>
       <span class="vl${r.tone ? " " + r.tone : ""}">${esc(r.text ?? "")}</span>
       <span class="tr"><i class="${neg ? "neg" : ""}${r.tone ? " " + r.tone : ""}" style="${style};${color}"></i></span></button>`;
-  }).join("") : `<p class="adv-empty">No data.</p>`;
+  }).join("") : `<p class="adv-empty">${esc(t("adv.c.no_data"))}</p>`;
   host.appendChild(root);
   const byKey = new Map(rows.map((r) => [String(r.key), r]));
   wire(root, (t) => byKey.get(t.dataset.key), opts);
@@ -78,12 +63,6 @@ export function barList(host, opts) {
   };
 }
 
-// --- stacked bars ----------------------------------------------------------------------------------------------
-
-/**
- * rows: [{key, label, sub, parts: {partKey: value}, total, text}]; keys: [{key, label, color}]
- * opts: {normalize, max, onHover({row, part}), onClick({row, part}), sortKey}
- */
 export function stackedBars(host, opts) {
   const rows = opts.rows || [];
   const keys = opts.keys || [];
@@ -105,7 +84,7 @@ export function stackedBars(host, opts) {
     return `<button type="button" role="listitem" class="adv-srow" data-key="${esc(r.key)}" aria-label="${esc(`${r.label}: ${r.text ?? ""}`)}">
       <span class="lb">${esc(r.label)}${r.sub ? ` <span class="sub">${esc(r.sub)}</span>` : ""}</span>
       <span class="st">${segs}</span><span class="vl">${esc(r.text ?? "")}</span></button>`;
-  }).join("") || `<p class="adv-empty">No data.</p>`;
+  }).join("") || `<p class="adv-empty">${esc(t("adv.c.no_data"))}</p>`;
   host.appendChild(root);
   const byKey = new Map(rows.map((r) => [String(r.key), r]));
   let lastPart = null;
@@ -124,9 +103,6 @@ export function stackedBars(host, opts) {
   return { el: root, setHot: (key) => markHot(root, key), setSelected: (key) => markHot(root, key, "sel") };
 }
 
-// --- share bar -------------------------------------------------------------------------------------------------
-
-/** parts: [{key, label, value, color, text, icon}] → one bar plus a legend. opts: {onHover(part), onClick(part), selected} */
 export function shareBar(host, opts) {
   const parts = (opts.parts || []).filter((p) => fin(p.value) && p.value > 0);
   const tot = parts.reduce((a, p) => a + p.value, 0) || 1;
@@ -148,9 +124,6 @@ export function shareBar(host, opts) {
   };
 }
 
-// --- donut -----------------------------------------------------------------------------------------------------
-
-/** parts: [{key, label, value, color}]; opts: {size = 132, thickness = 22, center: {big, small}, onHover, onClick, interactive = true} */
 export function donut(host, opts) {
   const parts = (opts.parts || []).filter((p) => fin(p.value) && p.value > 0);
   const size = opts.size || 132, th = opts.thickness || 22;
@@ -184,12 +157,6 @@ export function donut(host, opts) {
   return { el: root, setHot: (key) => markHot(root, key) };
 }
 
-// --- histogram -------------------------------------------------------------------------------------------------
-
-/**
- * values: [{key, v}]; opts: {log, bins = 28, fmt(v), color, height = 120, width, label, domain,
- *   markers: [{v, label}], onHover(bin | null), onClick(bin)}   bin = {i, x0, x1, keys: [key], count}
- */
 export function histogram(host, opts) {
   const W = opts.width || Math.max(240, host.clientWidth || 400), H = opts.height || 120;
   const m = { l: 8, r: 8, t: 8, b: 24 };
@@ -197,7 +164,7 @@ export function histogram(host, opts) {
   const root = document.createElement("div");
   root.className = "adv-hist";
   host.appendChild(root);
-  if (!vals.length) { root.innerHTML = `<p class="adv-empty">No data.</p>`; return { el: root, setHot() {} }; }
+  if (!vals.length) { root.innerHTML = `<p class="adv-empty">${esc(t("adv.c.no_data"))}</p>`; return { el: root, setHot() {} }; }
   let [d0, d1] = opts.domain || [Math.min(...vals.map((d) => d.v)), Math.max(...vals.map((d) => d.v))];
   if (!(d1 > d0)) d1 = d0 + 1;
   const nb = opts.bins || 28;
@@ -216,8 +183,8 @@ export function histogram(host, opts) {
   const bw = (W - m.l - m.r) / nb;
   const tk = opts.log ? logTicks(d0, d1) : ticks(d0, d1, 5);
   const fmt = opts.fmt || ((v) => String(v));
-  const color = opts.color || "#c9a45c";
-  root.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label || "Histogram")}">
+  const color = opts.color || SLATE_DEEP;
+  root.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label || t("adv.c.histogram"))}">
     ${bins.map((bn) => {
       const v = opts.weighted ? bn.weight : bn.count;
       const h = (v / ymax) * (H - m.t - m.b);
@@ -239,9 +206,6 @@ export function histogram(host, opts) {
   };
 }
 
-// --- small multiples -------------------------------------------------------------------------------------------
-
-/** items: [{key, label, sub}]; opts: {render(cellEl, item), onHover(item), onClick(item), min = 120 (px per cell)} */
 export function smallMultiples(host, opts) {
   const root = document.createElement("div");
   root.className = "adv-multiples";
@@ -263,8 +227,6 @@ export function smallMultiples(host, opts) {
   return { el: root, setHot: (key) => { const n = markHot(root, key); n?.scrollIntoView?.({ block: "nearest" }); } };
 }
 
-// --- legends ---------------------------------------------------------------------------------------------------
-
 export function rampLegend({ ramp, domain, fmt = String, label = "", log = false, mid = null }) {
   const stops = ramp.map((c, i) => `${c} ${((i / (ramp.length - 1)) * 100).toFixed(1)}%`).join(",");
   const midTxt = mid != null ? `<span class="mid">${esc(fmt(mid))}</span>` : log ? `<span class="mid">${esc(fmt(Math.sqrt(domain[0] * domain[1])))}</span>` : "";
@@ -278,7 +240,6 @@ export function swatchLegend(items, label = "") {
     .map((it) => `<span class="it"><i style="background:${esc(it.color)}"></i>${esc(it.label)}</span>`).join("")}</div>`;
 }
 
-/** Circles for values (e.g. [100, 1000, 4000]) with radius fn r(v) (px). */
 export function sizeLegend(values, r, fmt = String, label = "") {
   const rs = values.map((v) => Math.max(1.5, r(v)));
   const H = Math.ceil(Math.max(...rs) * 2 + 4);

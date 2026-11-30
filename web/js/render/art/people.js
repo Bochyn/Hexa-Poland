@@ -1,21 +1,5 @@
-// Citizen figures: little strategy-game person icons for the City View's citizen rows (citizens.json), in one shared
-// drawing language so canvas and HTML (SVG) look identical. All original art.
-//
-// Every figure is a list of shapes in a 24×24 box (ground line at y ≈ 23): {d: SVG path, fill: role|colour,
-// stroke?: role|colour, w?: stroke width, ink?: true = gets the dark outline}. Roles resolve per figure and variant:
-// skin, hair, cloth (the category colour), accent, light, dark, metal, gold.
-//
-//   CITIZEN_KINDS                          every kind id with its label and category colour
-//   citizenKind(keyOrIcon) → kind | null   accepts citizens.json keys (executive, drove_alone, less_than_hs, …) and the
-//                                          suggested icon ids (c-executive, c-car, c-edu0, …)
-//   drawCitizen(ctx, kind, x, y, size, opts)   canvas, centred at (x, y), `size` user units tall; sprite-cached
-//   citizenSVG(kind, opts) → "<svg …>"       the same figure as an inline SVG string (for HTML)
-//   opts: {variant = 0 (hair colour and a slight clothing shade, any integer: never the skin), dim = false (greyed, for
-//          a figure that is "not there"), disk = null | colour (a round backing), title = "" (SVG only: accessible
-//          name), shadow = true}
-// Every figure has the same neutral, stylised skin tone (SKIN): the citizen rows describe occupations, ages, journeys,
-// schooling and birthplace, never race, so figures must not suggest one. Do not vary it by position in a row.
 import { bucketPx, deviceScale, getSprite, drawSprite } from "./sprites.js";
+import { NAVY, rgba } from "../../palette.js";
 
 const f = (n) => +n.toFixed(2);
 const circle = (cx, cy, r) => `M${f(cx - r)} ${f(cy)}a${f(r)} ${f(r)} 0 1 0 ${f(2 * r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(-2 * r)} 0Z`;
@@ -23,9 +7,9 @@ const rrect = (x, y, w, h, r) =>
   `M${f(x + r)} ${f(y)}H${f(x + w - r)}a${r} ${r} 0 0 1 ${r} ${r}V${f(y + h - r)}a${r} ${r} 0 0 1 ${-r} ${r}H${f(x + r)}a${r} ${r} 0 0 1 ${-r} ${-r}V${f(y + r)}a${r} ${r} 0 0 1 ${r} ${-r}Z`;
 const ellipse = (cx, cy, rx, ry) => `M${f(cx - rx)} ${f(cy)}a${f(rx)} ${f(ry)} 0 1 0 ${f(2 * rx)} 0a${f(rx)} ${f(ry)} 0 1 0 ${f(-2 * rx)} 0Z`;
 
-const SKIN = "#d9a982"; // one neutral tone for every figure (see the header)
-const HAIR = ["#2a1d14", "#5a3a22", "#1c1a18", "#8a5a2a", "#3a2a1c", "#c9a060"];
-const CLOTH_SHADE = [0, -0.1, 0.08, -0.05, 0.12]; // variant → a slight darken (−) / lighten (+) of the category colour
+const SKIN = "#D5C4B8";
+const HAIR = ["#2a1d14", "#30444c", "#1c1a18", "#586B71", "#3a2a1c", "#90A3A9"];
+const CLOTH_SHADE = [0, -0.1, 0.08, -0.05, 0.12];
 
 function shade(hex, amt) {
   const m = /^#([0-9a-f]{6})$/i.exec(hex || "");
@@ -35,9 +19,7 @@ function shade(hex, amt) {
   const r = ch(n >> 16), g = ch((n >> 8) & 255), b = ch(n & 255);
   return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
 }
-const INK = "rgba(28,20,12,.92)";
-
-// --- body parts ---------------------------------------------------------------------------------------------------
+const INK = rgba(NAVY, 0.9);
 
 const HEAD = (cx = 12, cy = 6.9, r = 3.5) => ({ d: circle(cx, cy, r), fill: "skin", ink: true });
 const BODY = "M4.8 23V18.4C4.8 14.1 7.9 11.4 12 11.4S19.2 14.1 19.2 18.4V23Z";
@@ -51,39 +33,34 @@ const person = (extra = {}) => {
   return [...(extra.back || []), body(extra.cloth || "cloth"), ...(extra.torso || []), HEAD(), ...(hair ? [hair] : []), ...(extra.head || []), ...(extra.front || [])];
 };
 
-// Small round badge at the lower right with a symbol, for the nativity and education rows.
 const badge = (symbol, fill = "gold") => [
   { d: circle(18.6, 18.6, 4.1), fill, ink: true },
   ...symbol,
 ];
 
-// --- the figures --------------------------------------------------------------------------------------------------
-
-/** kind → {label, row, cloth, accent, shapes(variant)} */
 export const CITIZEN_KINDS = {
-  // workforce (C24010)
   executive: {
     label: "Executive", row: "workforce", cloth: "#2c3e66", accent: "#c0392b",
     shapes: () => person({
       torso: [
-        { d: "M9.7 11.8L12 16.4l2.3-4.6Z", fill: "#f4f1ea" },
+        { d: "M9.7 11.8L12 16.4l2.3-4.6Z", fill: "#ebf0f3" },
         { d: "M11.4 12.6h1.2l.6 3.6-1.2 1.6-1.2-1.6Z", fill: "accent" },
       ],
       front: [
-        { d: rrect(14.6, 17.6, 6.4, 4.6, 0.7), fill: "#7a4a24", ink: true },
+        { d: rrect(14.6, 17.6, 6.4, 4.6, 0.7), fill: "#3e5660", ink: true },
         { d: "M16.4 17.6v-1a1 1 0 0 1 1-1h1.2a1 1 0 0 1 1 1v1", fill: "none", stroke: "#3a2412", w: 0.9 },
       ],
     }),
   },
   engineer: {
-    label: "Engineer & scientist", row: "workforce", cloth: "#2f7f86", accent: "#f2d27a",
+    label: "Engineer & scientist", row: "workforce", cloth: "#2f7f86", accent: "#B7CCD2",
     shapes: () => person({
       torso: [{ d: "M12 14.2l.9 1.1 1.4-.2-.4 1.4 1 1-1.4.4-.2 1.4-1.3-.7-1.3.7-.2-1.4-1.4-.4 1-1-.4-1.4 1.4.2Z", fill: "accent" }],
       head: [{ d: `${circle(10.3, 7.2, 1.25)}${circle(13.7, 7.2, 1.25)}M11.55 7.2h.9`, fill: "none", stroke: "#1c1a18", w: 0.8 }],
     }),
   },
   scholar: {
-    label: "Teacher, lawyer & artist", row: "workforce", cloth: "#6a4c9c", accent: "#f4efe2",
+    label: "Teacher, lawyer & artist", row: "workforce", cloth: "#6a4c9c", accent: "#e7ecef",
     shapes: () => person({
       hair: "long",
       front: [
@@ -103,7 +80,7 @@ export const CITIZEN_KINDS = {
     }),
   },
   service: {
-    label: "Service & protective", row: "workforce", cloth: "#9a3a3a", accent: "#f6f4ee",
+    label: "Service & protective", row: "workforce", cloth: "#9a3a3a", accent: "#eff3f5",
     shapes: () => person({
       torso: [
         { d: "M9.4 15.2h5.2l.8 7.8H8.6Z", fill: "accent", ink: true },
@@ -115,17 +92,17 @@ export const CITIZEN_KINDS = {
   clerk: {
     label: "Sales & office", row: "workforce", cloth: "#3f7a4a", accent: "#7ec85a",
     shapes: () => person({
-      torso: [{ d: "M10.2 11.8L12 15l1.8-3.2Z", fill: "#f4f1ea" }],
+      torso: [{ d: "M10.2 11.8L12 15l1.8-3.2Z", fill: "#ebf0f3" }],
       head: [{ d: "M7.6 5.6h8.8l1.4 1.6H6.2Z", fill: "accent", ink: true }],
       front: [
-        { d: rrect(13.6, 15.2, 5.2, 6.8, 0.6), fill: "#d8c08a", ink: true },
+        { d: rrect(13.6, 15.2, 5.2, 6.8, 0.6), fill: "#B9C7CB", ink: true },
         { d: "M15 17.4h2.4M15 18.8h2.4M15 20.2h1.6", fill: "none", stroke: "#6a5a3a", w: 0.7 },
         { d: rrect(15.2, 14.6, 2, 1.2, 0.3), fill: "#8a8f96" },
       ],
     }),
   },
   farmer: {
-    label: "Farmer", row: "workforce", cloth: "#b5483a", accent: "#e0c36a",
+    label: "Farmer", row: "workforce", cloth: "#b5483a", accent: "#A9C0C7",
     shapes: () => person({
       torso: [{ d: "M8.4 15.6h7.2V23H8.4Z M9.4 12.4v3.2M14.6 12.4v3.2", fill: "#3d6aa8", stroke: "#3d6aa8", w: 1.2 }],
       head: [
@@ -133,17 +110,17 @@ export const CITIZEN_KINDS = {
         { d: "M8.6 6c.4-3.2 1.6-4 3.4-4s3 .8 3.4 4Z", fill: "accent", ink: true },
       ],
       front: [
-        { d: "M18.8 23V12.6", fill: "none", stroke: "#b8902e", w: 0.9 },
+        { d: "M18.8 23V12.6", fill: "none", stroke: "#8FB0B9", w: 0.9 },
         { d: `${ellipse(18.8, 12.2, 0.7, 1.4)}${ellipse(18.1, 14, 0.6, 1.1)}${ellipse(19.5, 14, 0.6, 1.1)}`, fill: "accent", ink: true },
       ],
     }),
   },
   builder: {
-    label: "Construction", row: "workforce", cloth: "#e8792b", accent: "#f2c230",
+    label: "Construction", row: "workforce", cloth: "#7095a3", accent: "#B7CCD2",
     shapes: () => person({
       torso: [
-        { d: "M5.6 18.6h12.8", fill: "none", stroke: "#f6f0d0", w: 1.1 },
-        { d: "M9.4 12v11M14.6 12v11", fill: "none", stroke: "#f6f0d0", w: 1.1 },
+        { d: "M5.6 18.6h12.8", fill: "none", stroke: "#E4EBED", w: 1.1 },
+        { d: "M9.4 12v11M14.6 12v11", fill: "none", stroke: "#E4EBED", w: 1.1 },
       ],
       head: [
         { d: "M8 6.2a4 4 0 0 1 8 0Z", fill: "accent", ink: true },
@@ -162,9 +139,8 @@ export const CITIZEN_KINDS = {
     }),
   },
 
-  // age (B01001)
   child: {
-    label: "Child (under 18)", row: "age", cloth: "#e0a33a", accent: "#f4efe2",
+    label: "Child (under 18)", row: "age", cloth: "#7FA3AD", accent: "#e7ecef",
     shapes: () => [
       { d: "M7.4 23v-3.6c0-2.8 2-4.8 4.6-4.8s4.6 2 4.6 4.8V23Z", fill: "cloth", ink: true },
       HEAD(12, 11, 3.4),
@@ -180,24 +156,23 @@ export const CITIZEN_KINDS = {
     }),
   },
   midlife: {
-    label: "Midlife (35–64)", row: "age", cloth: "#7a6a52", accent: "#f4f1ea",
+    label: "Midlife (35–64)", row: "age", cloth: "#7a6a52", accent: "#ebf0f3",
     shapes: () => person({ torso: [{ d: "M10 11.8L12 15.4l2-3.6Z", fill: "accent" }, { d: "M12 15.4V23", fill: "none", stroke: "#5a4c3a", w: 0.8 }] }),
   },
   elder: {
-    label: "Elder (65+)", row: "age", cloth: "#8a8f9a", accent: "#7a4a24",
+    label: "Elder (65+)", row: "age", cloth: "#8a8f9a", accent: "#3e5660",
     shapes: () => person({
       hair: "grey",
       front: [{ d: "M18.4 23v-8.2c0-1.2 1.6-1.2 1.6 0", fill: "none", stroke: "accent", w: 1.4 }],
     }),
   },
 
-  // commute (C08301)
   drove_alone: {
-    label: "Drove alone", row: "commute", cloth: "#c8483a", accent: "#bfe0f2",
+    label: "Commutes by car", row: "commute", cloth: "#c8483a", accent: "#bfe0f2",
     shapes: () => car(1),
   },
   carpool: {
-    label: "Carpooled", row: "commute", cloth: "#3a78a8", accent: "#bfe0f2",
+    label: "Shares a ride", row: "commute", cloth: "#3a78a8", accent: "#bfe0f2",
     shapes: () => car(2),
   },
   transit: {
@@ -207,12 +182,12 @@ export const CITIZEN_KINDS = {
       { d: `${rrect(3.2, 8.4, 4.2, 4.4, 0.6)}${rrect(8.4, 8.4, 4.2, 4.4, 0.6)}${rrect(13.6, 8.4, 4.2, 4.4, 0.6)}`, fill: "accent" },
       { d: rrect(18.8, 8.4, 2.4, 9.6, 0.4), fill: "#e8f2f6", ink: true },
       { d: `${circle(5.3, 11.6, 1.2)}${circle(10.5, 11.2, 1.2)}${circle(15.7, 11.6, 1.2)}`, fill: "skin" },
-      { d: "M1.6 15.2h17.2", fill: "none", stroke: "#f2d27a", w: 1 },
+      { d: "M1.6 15.2h17.2", fill: "none", stroke: "#B7CCD2", w: 1 },
       { d: `${circle(6.2, 20.2, 2.2)}${circle(17.2, 20.2, 2.2)}`, fill: "#2a2a2e", ink: true },
     ],
   },
   walk: {
-    label: "Walked", row: "commute", cloth: "#7a8a3a", accent: "#4a3a2a",
+    label: "Walks to work", row: "commute", cloth: "#7a8a3a", accent: "#4a3a2a",
     shapes: () => [
       { d: "M10.6 17.6l-3.4 5.2M13.2 17.6l3.6 5", fill: "none", stroke: "accent", w: 2.2 },
       { d: "M8.4 18.4c-.2-4.6 1.2-7.4 3.8-7.4s4 2.8 3.6 7.4Z", fill: "cloth", ink: true },
@@ -222,7 +197,7 @@ export const CITIZEN_KINDS = {
     ],
   },
   other: {
-    label: "Bike, motorcycle, taxi or other", row: "commute", cloth: "#d0703a", accent: "#2a2a2e",
+    label: "Bike, motorbike or other", row: "commute", cloth: "#6a92a0", accent: "#2a2a2e",
     shapes: () => [
       { d: `${circle(5.6, 18.4, 3.6)}${circle(18.4, 18.4, 3.6)}`, fill: "none", stroke: "accent", w: 1.4 },
       { d: "M5.6 18.4l4.4-6.2h6l2.4 6.2M10 12.2l3.4 6.2 2.6-6.2M9 10.8h2.6M16 12.2l-.8-2", fill: "none", stroke: "#6a6a72", w: 1.1 },
@@ -232,9 +207,9 @@ export const CITIZEN_KINDS = {
     ],
   },
   home: {
-    label: "Worked from home", row: "commute", cloth: "#8a5a3a", accent: "#bfe0f2",
+    label: "Works from home", row: "commute", cloth: "#4c6c78", accent: "#bfe0f2",
     shapes: () => [
-      { d: "M2 12.4L12 3.4l10 9V23H2Z", fill: "#e8dcc4", ink: true },
+      { d: "M2 12.4L12 3.4l10 9V23H2Z", fill: "#DDE5E8", ink: true },
       { d: "M1.2 12.8L12 3l10.8 9.8-1.2 1.2L12 5.4 2.4 14Z", fill: "cloth", ink: true },
       { d: rrect(6, 13, 12, 8.4, 0.6), fill: "accent", ink: true },
       { d: circle(12, 15.8, 1.7), fill: "skin" },
@@ -243,13 +218,12 @@ export const CITIZEN_KINDS = {
     ],
   },
 
-  // education (C15003), adults 25+
   less_than_hs: {
-    label: "No high-school diploma", row: "education", cloth: "#8a7a64", accent: "#c9b99a",
+    label: "Primary education", row: "education", cloth: "#8a7a64", accent: "#a0b6c3",
     shapes: () => person(),
   },
   high_school: {
-    label: "High school", row: "education", cloth: "#4a7a9a", accent: "#f4efe2",
+    label: "Basic vocational", row: "education", cloth: "#4a7a9a", accent: "#e7ecef",
     shapes: () => person({
       front: [
         { d: "M14.2 19.8l5.6-3.2 1 1.6-5.6 3.2Z", fill: "accent", ink: true },
@@ -258,41 +232,39 @@ export const CITIZEN_KINDS = {
     }),
   },
   some_college: {
-    label: "Some college", row: "education", cloth: "#5a6a9a", accent: "#c0392b",
+    label: "Secondary education", row: "education", cloth: "#5a6a9a", accent: "#c0392b",
     shapes: () => person({
       front: [
         { d: rrect(13.8, 18.4, 6.6, 1.8, 0.3), fill: "accent", ink: true },
         { d: rrect(14.2, 16.6, 6, 1.8, 0.3), fill: "#3a78a8", ink: true },
-        { d: rrect(13.6, 20.2, 7, 1.8, 0.3), fill: "#e0a33a", ink: true },
+        { d: rrect(13.6, 20.2, 7, 1.8, 0.3), fill: "#7FA3AD", ink: true },
       ],
     }),
   },
   bachelors: {
-    // a coloured gown (not black) with a light collar, and a small cap set high, so the face stays clear at 20 px
-    label: "Bachelor's degree", row: "education", cloth: "#2f4f8f", accent: "#f2d27a",
+    label: "Higher: first degree", row: "education", cloth: "#2f4f8f", accent: "#B7CCD2",
     shapes: () => person({
-      torso: [{ d: "M10.2 10.9l1.8 2.3 1.8-2.3-.6-.3-1.2 1.4-1.2-1.4Z", fill: "#f2ead6", ink: true }],
+      torso: [{ d: "M10.2 10.9l1.8 2.3 1.8-2.3-.6-.3-1.2 1.4-1.2-1.4Z", fill: "#E4EBED", ink: true }],
       head: mortar(false, "#24365e"),
     }),
   },
   graduate: {
-    label: "Graduate degree", row: "education", cloth: "#7a2a3a", accent: "#f2d27a",
+    label: "Higher: second degree or more", row: "education", cloth: "#7a2a3a", accent: "#B7CCD2",
     shapes: () => person({
       torso: [
-        { d: "M8.2 12.6c1 3 2.2 4.6 3.8 4.6s2.8-1.6 3.8-4.6l1.4 1.2c-1 4.2-2.8 6.2-5.2 6.2s-4.2-2-5.2-6.2Z", fill: "#e0b04a", ink: true },
-        { d: "M10.2 10.9l1.8 2.3 1.8-2.3-.6-.3-1.2 1.4-1.2-1.4Z", fill: "#f2ead6", ink: true },
+        { d: "M8.2 12.6c1 3 2.2 4.6 3.8 4.6s2.8-1.6 3.8-4.6l1.4 1.2c-1 4.2-2.8 6.2-5.2 6.2s-4.2-2-5.2-6.2Z", fill: "#B7CCD2", ink: true },
+        { d: "M10.2 10.9l1.8 2.3 1.8-2.3-.6-.3-1.2 1.4-1.2-1.4Z", fill: "#E4EBED", ink: true },
       ],
       head: mortar(true, "#3a1a26"),
     }),
   },
 
-  // nativity (B05002)
   born_in_state: {
-    label: "Born in this state", row: "nativity", cloth: "#5a7a3a", accent: "#f2d27a",
+    label: "Born in this gmina", row: "nativity", cloth: "#5a7a3a", accent: "#B7CCD2",
     shapes: () => [...person(), ...badge([{ d: "M18.6 15.8l2.6 2.4h-.8v2.8h-3.6v-2.8h-.8Z", fill: "#3a2a14" }])],
   },
   other_state: {
-    label: "Born in another state", row: "nativity", cloth: "#3a6a8a", accent: "#a8743a",
+    label: "Born in another gmina", row: "nativity", cloth: "#3a6a8a", accent: "#6B8A92",
     shapes: () => person({
       front: [
         { d: rrect(14.4, 16.4, 6.8, 5.6, 0.8), fill: "accent", ink: true },
@@ -301,7 +273,7 @@ export const CITIZEN_KINDS = {
     }),
   },
   native_abroad: {
-    label: "US citizen born abroad", row: "nativity", cloth: "#6a5a8a", accent: "#e8eef6",
+    label: "Citizen born abroad", row: "nativity", cloth: "#6a5a8a", accent: "#e8eef6",
     shapes: () => [...person(), ...badge([{ d: "M15.6 18.8l6-1.6-.2.8-2.6 1 .2 2-.8.2-.6-1.8-2 .4Z", fill: "#2a4a6a" }], "accent")],
   },
   foreign_born: {
@@ -313,7 +285,6 @@ export const CITIZEN_KINDS = {
 };
 
 function mortar(tassel, col = "#24365e") {
-  // a flat board and a shallow band above the brow: the head (top at y 3.4) shows its face below y ≈ 5
   return [
     { d: "M8.4 4.6v-1.2h7.2v1.2c-1 .6-2.2.9-3.6.9s-2.6-.3-3.6-.9Z", fill: col, ink: true },
     { d: "M12 0.6l6.6 1.9-6.6 1.9-6.6-1.9Z", fill: col, ink: true },
@@ -334,7 +305,6 @@ function car(n) {
   ];
 }
 
-// Data keys and suggested icon ids → kinds.
 const ALIAS = {
   "c-executive": "executive", "c-engineer": "engineer", "c-scholar": "scholar", "c-healer": "healer", "c-service": "service",
   "c-clerk": "clerk", "c-farmer": "farmer", "c-builder": "builder", "c-maker": "maker",
@@ -351,8 +321,6 @@ export function citizenKind(id) {
   return CITIZEN_KINDS[k] ? k : ALIAS[k] && CITIZEN_KINDS[ALIAS[k]] ? ALIAS[k] : null;
 }
 
-// --- colours ------------------------------------------------------------------------------------------------------
-
 function grey(hex) {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex);
   if (!m) return hex;
@@ -365,16 +333,14 @@ function grey(hex) {
 function palette(def, variant, dim) {
   const v = Math.abs(variant | 0);
   const p = {
-    skin: SKIN, hair: HAIR[(v * 3 + 1) % HAIR.length], cloth: shade(def.cloth, CLOTH_SHADE[v % CLOTH_SHADE.length]), accent: def.accent || "#f2d27a",
-    light: "#f4f1ea", dark: "#22262e", metal: "#9aa3ad", gold: "#f2d27a",
+    skin: SKIN, hair: HAIR[(v * 3 + 1) % HAIR.length], cloth: shade(def.cloth, CLOTH_SHADE[v % CLOTH_SHADE.length]), accent: def.accent || "#B7CCD2",
+    light: "#ebf0f3", dark: "#22262e", metal: "#9aa3ad", gold: "#B7CCD2",
   };
   if (dim) for (const k of Object.keys(p)) p[k] = grey(p[k]);
   return p;
 }
 
 const resolve = (c, pal, dim) => (c == null || c === "none" ? null : pal[c] || (dim && c.startsWith("#") ? grey(c) : c));
-
-// --- canvas -------------------------------------------------------------------------------------------------------
 
 const pathCache = new Map();
 const path2d = (d) => {
@@ -413,23 +379,19 @@ function paintFigure(g, kind, pal, dim, { disk = null, shadow = true, upx = 2 } 
     }
     if (sh.ink) {
       g.strokeStyle = dim ? "rgba(60,60,60,.6)" : INK;
-      g.lineWidth = Math.max(0.85, 1.4 / upx); // at least ~1.4 device px
+      g.lineWidth = Math.max(0.85, 1.4 / upx);
       g.stroke(p);
     }
   }
 }
 
-/**
- * Draw a citizen centred at (x, y), `size` user units tall (and wide). Unknown kinds draw nothing and return false.
- * Cached as a sprite per (kind, variant, dim, disk, size bucket), so a row of 20 figures costs 20 blits.
- */
 export function drawCitizen(ctx, kind, x, y, size, opts = {}) {
   const k = citizenKind(kind);
   if (!k || !(size > 0)) return false;
   const { variant = 0, dim = false, disk = null, shadow = true } = opts;
   const def = CITIZEN_KINDS[k];
   const pal = palette(def, variant, dim);
-  const unitsPerPx = size / 24; // user units per art unit
+  const unitsPerPx = size / 24;
   const upx = bucketPx(deviceScale(ctx) * unitsPerPx, { min: 0.5, max: 24 });
   const key = `cit:${k}:${Math.abs(variant | 0) % 30}:${dim ? 1 : 0}:${disk || ""}:${shadow ? 1 : 0}`;
   const spr = getSprite(key, upx, { x0: -0.6, y0: -0.6, x1: 24.6, y1: 24.6 }, (g, u) => paintFigure(g, k, pal, dim, { disk, shadow, upx: u }));
@@ -437,11 +399,8 @@ export function drawCitizen(ctx, kind, x, y, size, opts = {}) {
   return true;
 }
 
-// --- SVG ----------------------------------------------------------------------------------------------------------
-
 const escAttr = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-/** The figure as an inline SVG string, `size` css px square. Same options as drawCitizen, plus title / className. */
 export function citizenSVG(kind, { size = 24, variant = 0, dim = false, disk = null, shadow = true, title = "", className = "" } = {}) {
   const k = citizenKind(kind);
   if (!k) return "";
@@ -462,7 +421,6 @@ export function citizenSVG(kind, { size = 24, variant = 0, dim = false, disk = n
   return `<svg class="citizen${className ? ` ${escAttr(className)}` : ""}" xmlns="http://www.w3.org/2000/svg" viewBox="-0.6 -0.6 25.2 25.2" width="${size}" height="${size}" stroke-linecap="round" stroke-linejoin="round" ${a11y}>${parts.join("")}</svg>`;
 }
 
-/** Kinds of one citizens.json row, in display order (for galleries and legends). */
 export const CITIZEN_ROWS = {
   workforce: ["executive", "engineer", "scholar", "healer", "service", "clerk", "farmer", "builder", "maker"],
   age: ["child", "young", "midlife", "elder"],

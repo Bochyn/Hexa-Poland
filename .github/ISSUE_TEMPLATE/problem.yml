@@ -1,0 +1,31 @@
+name: Report a problem
+description: A wrong number, a wrong name, a broken link or a bug
+title: "Problem: "
+labels: ["problem"]
+body:
+  - type: input
+    id: place
+    attributes:
+      label: Where
+      description: The powiat, gmina or object, or the address of the page
+      placeholder: Powiat krakowski, Powiat View, Work
+    validations:
+      required: true
+  - type: textarea
+    id: seen
+    attributes:
+      label: What the map shows
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What it should show
+      description: A link to the publisher's file or page helps most
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Browser and device
+      description: Only for a bug in the interface

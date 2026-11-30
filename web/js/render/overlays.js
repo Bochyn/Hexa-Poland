@@ -1,21 +1,12 @@
-// Per-frame layers on top of the cached map: the highlight (app.state.highlight) and extension overlays
-// (app.registerOverlay). Both are drawn by main.js every frame, after map.js drawOverlay (selection / hover).
-//
-// Highlight: state.highlight = {cells?: Set<cell>, cities?: Set<cityId>, states?: Set<stateIdx>,
-//                              resources?: Set<itemIndex into resources.json items>, dimOthers?: bool, color?: css}
-//   * the highlighted cell group = cells ∪ every cell of the listed states
-//   * dimOthers: everything outside that group is darkened (all land, if the group is empty)
-//   * the group is outlined along its outer edge (a dark under-stroke, then `color`)
-//   * highlighted cities and resources get a ring in `color`
-// The derived geometry is cached per highlight object; replace the object (or call app.invalidate()) after
-// mutating its sets.
 import { hexPath } from "./map.js";
+import { NAVY, RED, WHITE, rgba } from "../palette.js";
 
-const DEFAULT_COLOR = "#ffe08a";
+const DEFAULT_COLOR = RED;
+const UNDER = rgba(NAVY, 0.8);
+const DIM = rgba(NAVY, 0.5);
 const cacheByHighlight = new WeakMap();
 let version = 0;
 
-/** Forget cached highlight geometry (main.js calls this from app.invalidate()). */
 export function invalidateHighlight() {
   version++;
 }
@@ -32,7 +23,6 @@ function geometry(w, h) {
   if (h.states && h.states.size) {
     for (let i = 0; i < grid.size; i++) if (!mask[i] && h.states.has(owner[i])) { mask[i] = 1; count++; }
   }
-  // Even-odd "everything but the group" path, and the group's outer edges.
   const dim = new Path2D();
   dim.rect(-1e5, -1e5, 2e5 + w.raw.width, 2e5 + w.raw.height);
   const edge = new Path2D();
@@ -59,16 +49,10 @@ function geometry(w, h) {
   return g;
 }
 
-/** Bounding box (km) of the highlighted cell group, or null. Handy for app.fitBounds(). */
 export function highlightBounds(w, h) {
   return h ? geometry(w, h).bbox : null;
 }
 
-/**
- * Draw state.highlight. ctx is in the WORLD transform (as for map.js drawOverlay).
- * opts: resourceHits = [{item, x, y, r}] (from drawStatic's opts.hits.resources), items = resources.json items,
- *       cityById = Map<id, city>.
- */
 export function drawHighlight(ctx, cam, w, state, opts = {}) {
   const h = state.highlight;
   if (!h) return;
@@ -79,11 +63,11 @@ export function drawHighlight(ctx, cam, w, state, opts = {}) {
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
   if (h.dimOthers) {
-    ctx.fillStyle = "rgba(6,10,18,.5)";
+    ctx.fillStyle = DIM;
     ctx.fill(g.dim, "evenodd");
   }
   if (g.count) {
-    ctx.strokeStyle = "rgba(20,14,4,.8)";
+    ctx.strokeStyle = UNDER;
     ctx.lineWidth = 4 / s;
     ctx.stroke(g.edge);
     ctx.strokeStyle = color;
@@ -93,7 +77,7 @@ export function drawHighlight(ctx, cam, w, state, opts = {}) {
   const ring = (x, y, r) => {
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.strokeStyle = "rgba(20,14,4,.8)";
+    ctx.strokeStyle = UNDER;
     ctx.lineWidth = 4.5 / s;
     ctx.stroke();
     ctx.strokeStyle = color;
@@ -106,16 +90,15 @@ export function drawHighlight(ctx, cam, w, state, opts = {}) {
       const city = byId ? byId.get(id) : null;
       if (!city || city.cell == null) continue;
       if (h.dimOthers && !g.mask[city.cell]) {
-        // Lift the city's own hex out of the dimming.
         hexPath(ctx, w.grid, city.cell, 1);
-        ctx.fillStyle = "rgba(255,240,200,.08)";
+        ctx.fillStyle = rgba(WHITE, 0.2);
         ctx.fill();
       }
       ring(w.grid.cx(city.cell), w.grid.cy(city.cell), Math.max(w.grid.R * 0.95, 9 / s));
     }
   }
   if (h.resources && h.resources.size && opts.items) {
-    const placed = new Map((opts.resourceHits || []).map((p) => [p.item, p]));
+    const placed = opts.resourceMap || new Map((opts.resourceHits || []).map((p) => [p.item, p]));
     for (const idx of h.resources) {
       const it = opts.items[idx];
       if (!it) continue;
@@ -127,11 +110,6 @@ export function drawHighlight(ctx, cam, w, state, opts = {}) {
   ctx.restore();
 }
 
-/**
- * Draw registered overlays ({id, z, space: "world"|"screen", draw(ctx, cam, app)}) whose z is in [zMin, zMax).
- * World overlays get the map transform (km), screen overlays css px (dpr applied). A throwing overlay is logged
- * once and skipped, so one broken extension cannot stop the map from drawing.
- */
 export function drawOverlays(ctx, cam, overlays, app, { dpr = 1, zMin = -Infinity, zMax = Infinity } = {}) {
   const s = cam.scale;
   for (const o of overlays) {

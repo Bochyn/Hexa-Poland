@@ -1,12 +1,13 @@
-"""core.fetch against a local HTTP server: retries, atomic files, HTML guard, url_exists, offline."""
-
 import hashlib
 import http.client
 import http.server
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 from pathlib import Path
@@ -20,6 +21,7 @@ BODY = b"col_a,col_b\n1,2\n" * 100
 class Handler(http.server.BaseHTTPRequestHandler):
     hits: dict = {}
     seen_headers: dict = {}
+    spans: list = []
 
     def log_message(self, *args):
         pass
@@ -38,7 +40,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         Handler.seen_headers[path] = dict(self.headers)
         if path == "/ok":
             return self._send(200, BODY)
-        if path == "/flaky":  # fails twice, then works
+        if path.startswith("/slow"):
+            start = time.time()
+            time.sleep(0.15)
+            self._send(200, BODY)
+            Handler.spans.append((start, time.time()))
+            return
+        if path == "/flaky":
             return self._send(503) if n <= 2 else self._send(200, BODY)
         if path == "/down":
             return self._send(500)
@@ -46,7 +54,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(404)
         if path == "/html":
             return self._send(200, b"<html>not found</html>", "text/html; charset=utf-8")
-        if path in ("/short", "/short-once"):  # promise more bytes than sent, then hang up
+        if path in ("/short", "/short-once"):
             if path == "/short" or n == 1:
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(BODY)))
@@ -55,10 +63,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.close_connection = True
                 return
             return self._send(200, BODY)
-        if path == "/table":  # sorted, pipe-delimited like an ACS table
+        if path == "/table":
             body = b"GEO_ID|X\n0400000US01|1\n0500000US01001|2\n0500000US01003|3\n0600000US0100|4\n" + b"9" * 10000
             return self._send(200, body, "text/plain")
-        if path in ("/cut-table", "/cut-table-once"):  # declares 500 bytes, hangs up inside the block
+        if path in ("/cut-table", "/cut-table-once"):
             if path == "/cut-table" or n == 1:
                 self.send_response(200)
                 self.send_header("Content-Length", "500")
@@ -67,14 +75,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.close_connection = True
                 return
             return self._send(200, b"GEO_ID|X\n0500000US01001|2\n0500000US01003|3\n0500000US01005|4\n", "text/plain")
-        if path == "/table-last":  # the block runs to the (complete) end of the file
+        if path == "/table-last":
             return self._send(200, b"GEO_ID|X\n0400000US01|1\n0500000US01001|2\n", "text/plain")
         if path == "/flaky-table":
             return self._send(503) if n == 1 else self._send(200, b"GEO_ID|X\n0500000US01001|2\n", "text/plain")
-        if path == "/nohead":  # like EIA: HEAD is refused, a ranged GET works
+        if path == "/nohead":
             if self.command == "HEAD":
                 return self._send(503)
             return self._send(206 if "Range" in self.headers else 200, BODY[:1])
+        if path == "/to-http":
+            self.send_response(302)
+            self.send_header("Location", "http://127.0.0.1:9/elsewhere")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         self._send(404)
 
     do_GET = _route
@@ -99,10 +113,11 @@ class FetchTest(unittest.TestCase):
 
     def setUp(self):
         Handler.hits.clear()
+        Handler.spans.clear()
         self.tmp = tempfile.TemporaryDirectory()
         self.raw = Path(self.tmp.name)
         patches = [mock.patch.object(fetch, "RAW", self.raw), mock.patch.object(fetch, "BACKOFF", 0.0),
-                   mock.patch.object(fetch, "OFFLINE", False)]
+                   mock.patch.object(fetch, "OFFLINE", False), mock.patch.object(fetch, "HOST_GAP", 0.0)]
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
@@ -127,6 +142,23 @@ class FetchTest(unittest.TestCase):
         self.assertEqual(m["bytes"], len(BODY))
         self.assertEqual(m["url"], self.base + "/ok")
         self.assertEqual(self._leftovers(), [])
+
+    def test_destination_outside_the_source_folder_is_refused(self):
+        for rel in ("../escape.csv", "a/../../escape.csv", "/tmp/escape.csv"):
+            with self.subTest(rel=rel), self.assertRaises(ValueError):
+                self._dl("/ok", rel)
+        self.assertFalse((self.raw / "escape.csv").exists())
+        self.assertEqual(Handler.hits, {})
+        self.assertEqual(self._dl("/ok", "sub/dir/f.csv").read_bytes(), BODY)
+
+    def test_prefix_download_destination_is_checked_too(self):
+        with self.assertRaises(ValueError), mock.patch("builtins.print"):
+            fetch.download_prefix("src", self.base + "/table", "../x.txt", "0500000US01", header_start="GEO_ID")
+
+    def test_redirect_to_a_non_https_target_is_refused(self):
+        with self.assertRaisesRegex(urllib.error.URLError, "http://127.0.0.1:9/elsewhere"):
+            self._dl("/to-http")
+        self.assertFalse((self.raw / "src" / "f.csv").exists())
 
     def test_cached_file_is_not_refetched(self):
         self._dl("/ok")
@@ -180,7 +212,7 @@ class FetchTest(unittest.TestCase):
             self._dl("/html", "x.zip", expect_binary=True)
         self.assertFalse((self.raw / "src" / "x.zip").exists())
         self.assertEqual(Handler.hits["/html"], 1)
-        self.assertTrue(self._dl("/html", "page.html").exists())  # fine when not expecting binary
+        self.assertTrue(self._dl("/html", "page.html").exists())
 
     def test_extra_headers_are_sent(self):
         self._dl("/ok", headers={"X-Test": "yes"})
@@ -200,7 +232,7 @@ class FetchTest(unittest.TestCase):
     def test_offline(self):
         self._dl("/ok")
         with mock.patch.object(fetch, "OFFLINE", True):
-            self.assertTrue(self._dl("/ok").exists())  # cached: fine
+            self.assertTrue(self._dl("/ok").exists())
             with self.assertRaises(fetch.OfflineError):
                 self._dl("/ok", "other.csv")
             with self.assertRaises(fetch.OfflineError):
@@ -213,13 +245,13 @@ class FetchTest(unittest.TestCase):
 
     def test_download_prefix_keeps_header_and_block(self):
         dest = self._prefix("/table")
-        want = b"GEO_ID|X\n0400000US01|1\n0500000US01001|2\n0500000US01003|3\n"  # up to the block's end
+        want = b"GEO_ID|X\n0400000US01|1\n0500000US01001|2\n0500000US01003|3\n"
         self.assertEqual(dest.read_bytes(), want)
         m = fetch.read_manifest("src")["t.dat"]
         self.assertEqual(m["sha256"], hashlib.sha256(want).hexdigest())
         self.assertEqual(m["bytes"], len(want))
         self.assertIn("2 rows", m["partial"])
-        self._prefix("/table")  # cached
+        self._prefix("/table")
         self.assertEqual(Handler.hits["/table"], 1)
         self.assertEqual(self._leftovers(), [])
 
@@ -234,14 +266,13 @@ class FetchTest(unittest.TestCase):
             self._prefix("/table", "other.dat")
 
     def test_download_prefix_dropped_connection_is_retried_not_cached(self):
-        # readline() returns b"" on a dropped connection; the short body must not be cached.
         with self.assertRaises(ConnectionError):
             self._prefix("/cut-table", "c.dat")
         self.assertEqual(Handler.hits["/cut-table"], fetch.RETRIES)
         self.assertFalse((self.raw / "src" / "c.dat").exists())
         self.assertEqual(fetch.read_manifest("src"), {})
         self.assertEqual(self._leftovers(), [])
-        dest = self._prefix("/cut-table-once", "d.dat")  # a retry that gets the whole block
+        dest = self._prefix("/cut-table-once", "d.dat")
         self.assertIn(b"0500000US01005", dest.read_bytes())
         self.assertIn("3 rows", fetch.read_manifest("src")["d.dat"]["partial"])
 
@@ -254,9 +285,34 @@ class FetchTest(unittest.TestCase):
         fetch.discard("src", "a.csv")
         self.assertFalse((self.raw / "src" / "a.csv").exists())
         self.assertEqual(sorted(fetch.read_manifest("src")), ["b.csv"])
-        fetch.discard("src", "never.csv")  # no-op
-        self._dl("/ok", "a.csv")  # re-downloaded
+        fetch.discard("src", "never.csv")
+        self._dl("/ok", "a.csv")
         self.assertEqual(Handler.hits["/ok"], 3)
+
+    def test_host_lock_serialises_processes_and_keeps_gap(self):
+        script = (
+            "import sys; from pathlib import Path; from pipeline.core import fetch; fetch.RAW = Path(sys.argv[1]);"
+            "[fetch.download('src', sys.argv[2] + '/slow' + sys.argv[3] + str(i), f'f{sys.argv[3]}{i}.csv') for i in range(3)]"
+        )
+        root = Path(__file__).resolve().parents[1]
+        procs = [
+            subprocess.Popen([sys.executable, "-c", script, str(self.raw), self.base, tag], cwd=root, stdout=subprocess.DEVNULL)
+            for tag in ("a", "b")
+        ]
+        for p in procs:
+            self.assertEqual(p.wait(timeout=60), 0)
+        spans = sorted(Handler.spans)
+        self.assertEqual(len(spans), 6)
+        for (_, end), (start, _) in zip(spans, spans[1:]):
+            self.assertGreaterEqual(start - end, 0.27)
+        self.assertTrue((self.raw / ".locks").is_dir())
+
+    def test_host_gap_applies_in_process(self):
+        with mock.patch.object(fetch, "HOST_GAP", 0.3):
+            t0 = time.time()
+            self._dl("/ok", "a.csv")
+            self._dl("/ok", "b.csv")
+        self.assertGreaterEqual(time.time() - t0, 0.3)
 
     def test_retryable_classification(self):
         for code, expect in ((503, True), (500, True), (404, False)):

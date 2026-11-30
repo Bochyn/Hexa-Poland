@@ -1,4 +1,4 @@
-// Small shared helpers for the advisor kit: numbers, scales, colour ramps, DOM.
+import { LENS, RED, SLATE_LIGHT } from "../../../palette.js";
 export { esc } from "../../../format.js";
 
 export const fin = Number.isFinite;
@@ -14,7 +14,6 @@ export function quantile(sortedVals, q) {
   return sortedVals[lo] + (sortedVals[hi] - sortedVals[lo]) * (k - lo);
 }
 
-/** Extent [min, max] of the finite values (positive only when `positive`), or null. */
 export function extent(vals, positive = false) {
   let a = Infinity, b = -Infinity;
   for (const v of vals) {
@@ -25,7 +24,6 @@ export function extent(vals, positive = false) {
   return a <= b ? [a, b] : null;
 }
 
-/** Robust domain: the [q, 1-q] quantiles of the finite values. */
 export function robustDomain(vals, q = 0.02, positive = false) {
   const s = vals.filter((v) => fin(v) && (!positive || v > 0)).sort((a, b) => a - b);
   if (!s.length) return null;
@@ -35,9 +33,6 @@ export function robustDomain(vals, q = 0.02, positive = false) {
   return [lo, hi];
 }
 
-// --- scales ----------------------------------------------------------------------------------------------------
-
-/** A scale maps a domain value to [r0, r1]; `log` uses log10 (non-positive values map to null). */
 export function scale(domain, range, { log = false, clampOut = false } = {}) {
   const [d0, d1] = domain;
   const [r0, r1] = range;
@@ -62,7 +57,6 @@ export function scale(domain, range, { log = false, clampOut = false } = {}) {
   return f;
 }
 
-/** Nice linear ticks (about `n`). */
 export function ticks(d0, d1, n = 5) {
   if (!(d1 > d0)) return [d0];
   const step0 = (d1 - d0) / Math.max(1, n);
@@ -74,7 +68,6 @@ export function ticks(d0, d1, n = 5) {
   return out;
 }
 
-/** Log ticks: powers of ten, plus 2 and 5 multiples when the range is short. */
 export function logTicks(d0, d1) {
   if (!(d0 > 0) || !(d1 > d0)) return [d0];
   const e0 = Math.floor(Math.log10(d0)), e1 = Math.ceil(Math.log10(d1));
@@ -87,7 +80,6 @@ export function logTicks(d0, d1) {
   return out.length >= 2 ? out : [d0, d1];
 }
 
-/** Expand a domain by a fraction of its span (or by a factor on a log axis). */
 export function pad(domain, k = 0.04, log = false) {
   const [a, b] = domain;
   if (log) { const f = (b / a) ** k; return [a / f, b * f]; }
@@ -95,23 +87,20 @@ export function pad(domain, k = 0.04, log = false) {
   return [a - p, b + p];
 }
 
-// --- colour ----------------------------------------------------------------------------------------------------
-
 export const RAMPS = {
-  // dark blue → teal → yellow (perceptually ordered; reads on the dark panels)
-  seq: ["#2c3e78", "#3d6aa0", "#3e98a8", "#5fbf8e", "#b5d65c", "#f6e05a"],
-  gold: ["#4a3416", "#7a5a22", "#b4872f", "#e0b54c", "#f6dc8a", "#fff6d6"],
-  // red ← grey → teal, for signed values (growth)
-  div: ["#c2463d", "#e08a6a", "#cfc4ae", "#7dc2b0", "#2e9c8a"],
-  heat: ["#3b1f4a", "#7a2c62", "#bb3f5a", "#e8774a", "#f6b94a", "#fbe8a6"],
+  seq: LENS.sequential,
+  div: LENS.diverging,
+  heat: ["#E6E6E6", "#E2B4AF", "#D2625A", RED, "#7A1F1A"],
 };
 
 const hex2rgb = (h) => {
-  const n = parseInt(h.replace("#", "").replace(/^(.)(.)(.)$/, "$1$1$2$2$3$3"), 16);
+  let x = h.replace("#", "");
+  if (x.length === 3) x = x[0] + x[0] + x[1] + x[1] + x[2] + x[2];
+  const n = parseInt(x, 16);
   return [n >> 16, (n >> 8) & 255, n & 255];
 };
 export function rampColor(ramp, t) {
-  if (!fin(t)) return "#7d7466";
+  if (!fin(t)) return LENS.noData;
   t = clamp(t, 0, 1) * (ramp.length - 1);
   const i = Math.min(ramp.length - 2, Math.floor(t)), f = t - i;
   const a = hex2rgb(ramp[i]), b = hex2rgb(ramp[i + 1]);
@@ -125,27 +114,24 @@ export function withAlpha(color, a) {
   return `rgba(${p.join(",")},${a})`;
 }
 
-/** A colour scale: {type: "seq"|"div"|"cat", domain, ramp, log, categories: Map<value, color>} → fn(v) → css. */
 export function colorScale(spec) {
-  if (!spec) return () => "#d9c79a";
+  if (!spec) return () => SLATE_LIGHT;
   if (spec.type === "cat") {
     const m = spec.categories instanceof Map ? spec.categories : new Map(Object.entries(spec.categories || {}));
-    return (v) => m.get(v) || spec.other || "#8b8070";
+    return (v) => m.get(v) || spec.other || LENS.noData;
   }
   const ramp = spec.ramp || (spec.type === "div" ? RAMPS.div : RAMPS.seq);
   if (spec.type === "div") {
     const m = Math.max(Math.abs(spec.domain[0]), Math.abs(spec.domain[1])) || 1;
     const mid = spec.mid ?? 0;
-    return (v) => (fin(v) ? rampColor(ramp, 0.5 + (v - mid) / (2 * m)) : "#6d665a");
+    return (v) => (fin(v) ? rampColor(ramp, 0.5 + (v - mid) / (2 * m)) : LENS.noData);
   }
   const s = scale(spec.domain, [0, 1], { log: !!spec.log, clampOut: true });
   return (v) => {
     const t = s(v);
-    return t == null ? "#6d665a" : rampColor(ramp, t);
+    return t == null ? LENS.noData : rampColor(ramp, t);
   };
 }
-
-// --- DOM -------------------------------------------------------------------------------------------------------
 
 export function el(tag, cls, html) {
   const e = document.createElement(tag);
@@ -154,7 +140,6 @@ export function el(tag, cls, html) {
   return e;
 }
 
-/** Calls fn at most once per animation frame. */
 export function rafThrottle(fn) {
   let queued = false, args = null;
   return (...a) => {
@@ -165,7 +150,6 @@ export function rafThrottle(fn) {
   };
 }
 
-/** Observe an element's width; calls fn(width) when it changes (debounced to a frame). Returns a disconnect fn. */
 export function onWidth(node, fn) {
   if (typeof ResizeObserver !== "function") return () => {};
   let last = -1;
@@ -178,7 +162,6 @@ export function onWidth(node, fn) {
   return () => ro.disconnect();
 }
 
-/** Set up a canvas for the device pixel ratio; returns the 2D context in css px. */
 export function sizeCanvas(cv, w, h) {
   const dpr = window.devicePixelRatio || 1;
   cv.width = Math.max(1, Math.round(w * dpr));

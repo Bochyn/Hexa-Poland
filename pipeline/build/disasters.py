@@ -1,208 +1,204 @@
-"""disasters.json – FEMA major-disaster declarations by county and state, and NOAA billion-dollar disasters
-by state (lazy-loaded by the Disasters advisor and the City View; see docs/DATA_CONTRACTS.md).
-
-Also the shared helper `county_declarations()`, used by the Disasters lens (lenses.py) and the
-counties.json `disasters` column, so all three count declarations the same way.
-"""
-
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
 from pathlib import Path
 
 from ..core.store import load_interim, load_interim_payload, write_web
+from ..sources.imgw import PHENOMENA, YEARS as IMGW_YEARS
 
-REQUIRES = ["_world", "fema_declarations", "noaa_billions"]
+REQUIRES = ["_world", "pl_psp", "imgw_warnings"]
 PRODUCES = ["disasters.json"]
+PSP_YEARS = ("2024", "2025")
 
-FEMA_TYPES = [
-    {"id": "hurricane", "name": "Hurricanes & tropical storms",
-     "incident_types": ["Hurricane", "Tropical Storm", "Tropical Depression", "Typhoon"]},
-    {"id": "flood", "name": "Floods & landslides", "incident_types": ["Flood", "Dam/Levee Break", "Mud/Landslide"]},
-    {"id": "fire", "name": "Wildfires", "incident_types": ["Fire"]},
-    {"id": "severe_storm", "name": "Severe storms & tornadoes",
-     "incident_types": ["Severe Storm", "Severe Storm(s)", "Tornado", "Straight-Line Winds"]},
-    {"id": "winter", "name": "Winter storms, ice & freezes",
-     "incident_types": ["Winter Storm", "Snowstorm", "Severe Ice Storm", "Freezing"]},
-    {"id": "other", "name": "Other (earthquakes, coastal storms, tsunamis, …)", "incident_types": []},
+PSP_TYPES = [
+    ("wind", "Silne wiatry", "Strong winds", True),
+    ("rain", "Opady deszczu", "Rainfall", True),
+    ("snow", "Opady śniegu", "Snowfall", True),
+    ("water", "Przybory wód", "Rising water", True),
+    ("chemical", "Chemiczne", "Chemical threats", False),
+    ("ecological", "Ekologiczne", "Ecological threats", False),
+    ("radiological", "Radiologiczne", "Radiological threats", False),
+    ("building", "Budowlane", "Building hazards", False),
+    ("utilities", "Infrastruktury komunalnej", "Municipal infrastructure", False),
+    ("road", "W transporcie drogowym", "Road transport", False),
+    ("rail", "W transporcie kolejowym", "Rail transport", False),
+    ("air", "W transporcie lotniczym", "Air transport", False),
+    ("water_areas", "Na obszarach wodnych", "On water areas", False),
+    ("medical", "Medyczne", "Medical", False),
 ]
-TYPE_IDS = [t["id"] for t in FEMA_TYPES]
-_TYPE_OF = {it: t["id"] for t in FEMA_TYPES for it in t["incident_types"]}
-NOAA_TYPES = [
-    {"id": "drought", "name": "Drought"}, {"id": "flooding", "name": "Flooding"}, {"id": "freeze", "name": "Freeze"},
-    {"id": "severe_storm", "name": "Severe storm"}, {"id": "tropical_cyclone", "name": "Tropical cyclone"},
-    {"id": "wildfire", "name": "Wildfire"}, {"id": "winter_storm", "name": "Winter storm"},
-]
-RECENT_DAYS = 365
-FEMA_RULE = ("Distinct major-disaster (DR) declarations naming the county since {start}, one per disaster number "
-             "(FEMA lists New England towns separately under one county code); Biological (COVID-19) and emergency "
-             "(EM) or fire-management (FM) declarations excluded; statewide or tribal designations count for the "
-             "state only. Connecticut's planning regions count a disaster declared for any old county they overlap "
-             "(Census Bureau town crosswalk). A declaration is an administrative act, not a measure of damage.")
+TYPE_IDS = [t[0] for t in PSP_TYPES]
+IMGW_TYPES = [("alarm_rise", "River rise above alarm levels")]
+
+TEXTS = {
+    "psp.unit_label": {"en": "fire-service interventions", "pl": "interwencje PSP"},
+    "psp.rule": {"en": "Interventions of the State Fire Service (KG PSP, SWD PSP statistics, table 27) per gmina and year, "
+                       "2024 and 2025, by category as published. The weather total sums the four weather categories (strong winds, "
+                       "rainfall, snowfall, rising water). These are callouts, not damage. A gmina missing from a year's file "
+                       "has no data for that year, never 0. National figures sum the gminas that report the year.",
+                 "pl": "Interwencje Państwowej Straży Pożarnej (KG PSP, statystyka SWD PSP, Tabl. 27) w gminach w latach "
+                       "2024 i 2025, według kategorii, tak jak są opublikowane. Suma pogodowa dodaje cztery kategorie pogodowe "
+                       "(silne wiatry, opady deszczu, opady śniegu, przybory wód). To liczba interwencji, nie szkody. Gmina, której "
+                       "nie ma w pliku danego roku, nie ma danych za ten rok, nigdy 0. Sumy krajowe dodają gminy, które podały "
+                       "dany rok."},
+    "imgw.unit_label": {"en": "degree-3 warnings issued", "pl": "ostrzeżenia hydrologiczne 3. stopnia"},
+    "imgw.rule": {"en": "Degree-3 (highest of three) hydrological warnings issued by IMGW, counted per new warning bulletin "
+                        "in the year of issue. Change and cancellation bulletins are not counted, so a warning first issued "
+                        "at degree 2 and raised to 3 later is missed. A warning counts once for each voivodeship its area "
+                        "names. 0 means the monthly archive for that year is complete and holds no such warning for that "
+                        "voivodeship.",
+                  "pl": "Ostrzeżenia hydrologiczne 3. stopnia (najwyższego z trzech) wydane przez IMGW, liczone za każdy nowy "
+                        "komunikat w roku wydania. Komunikaty o zmianie i odwołaniu nie są liczone, więc ostrzeżenie wydane "
+                        "najpierw w stopniu 2 i podniesione później do 3 nie jest ujęte. Ostrzeżenie liczy się raz dla każdego "
+                        "województwa, które wymienia jego obszar. Wartość 0 oznacza, że miesięczne archiwum za ten rok jest "
+                        "kompletne i nie ma w nim takiego ostrzeżenia dla tego województwa."},
+    "imgw.type.alarm_rise": {"en": "River rise above alarm levels",
+                             "pl": "Wzrost rzek powyżej stanów alarmowych"},
+    "psp.type.wind": {"en": "Strong winds", "pl": "Silne wiatry"},
+    "psp.type.rain": {"en": "Rainfall", "pl": "Opady deszczu"},
+    "psp.type.snow": {"en": "Snowfall", "pl": "Opady śniegu"},
+    "psp.type.water": {"en": "Rising water", "pl": "Przybory wód"},
+    "psp.type.chemical": {"en": "Chemical threats", "pl": "Zagrożenia chemiczne"},
+    "psp.type.ecological": {"en": "Ecological threats", "pl": "Zagrożenia ekologiczne"},
+    "psp.type.radiological": {"en": "Radiological threats", "pl": "Zagrożenia radiologiczne"},
+    "psp.type.building": {"en": "Building hazards", "pl": "Zagrożenia budowlane"},
+    "psp.type.utilities": {"en": "Municipal infrastructure", "pl": "Infrastruktura komunalna"},
+    "psp.type.road": {"en": "Road transport", "pl": "Transport drogowy"},
+    "psp.type.rail": {"en": "Rail transport", "pl": "Transport kolejowy"},
+    "psp.type.air": {"en": "Air transport", "pl": "Transport lotniczy"},
+    "psp.type.water_areas": {"en": "On water areas", "pl": "Na obszarach wodnych"},
+    "psp.type.medical": {"en": "Medical", "pl": "Zagrożenia medyczne"},
+}
 
 
-def incident_type(raw: str) -> str:
-    return _TYPE_OF.get(raw, "other")
+def _t(key: str) -> tuple[str, str]:
+    entry = TEXTS[key]
+    return entry["en"], entry["pl"]
 
 
-def _map_counties(geoids, ct: dict, on_map: set) -> set:
-    out = set()
-    for g in geoids:
-        for m in ct.get(g, [g]):
-            if m in on_map:
-                out.add(m)
-    return out
+def psp_rows(gminas: dict, counties: list[str]) -> list[list]:
+    unknown = set(gminas) - set(counties)
+    if unknown:
+        raise ValueError(f"PSP gminas not in world.json: {sorted(unknown)[:5]}")
+    label = {tid: cat for tid, cat, _, _ in PSP_TYPES}
+    weather_ids = [tid for tid, _, _, w in PSP_TYPES if w]
+    rows = []
+    for g in counties:
+        for y in PSP_YEARS:
+            cell = gminas.get(g, {}).get(y)
+            if cell is None:
+                rows.append([g, int(y), *([None] * (len(TYPE_IDS) + 2))])
+                continue
+            vals = [cell.get(label[tid]) for tid in TYPE_IDS]
+            weather = [cell.get(label[tid]) for tid in weather_ids]
+            rows.append([g, int(y), cell.get("OGÓŁEM"), *vals, None if None in weather else sum(weather)])
+    return rows
 
 
-def county_declarations(fema: dict, counties: list[str]) -> dict[str, dict]:
-    """geoid → {"total", <type id>: n, "last_date"} for every county on the map (0 = none declared, a real zero)."""
-    on_map = set(counties)
-    ct = fema.get("ct_crosswalk", {})
-    out = {g: {"total": 0, **{t: 0 for t in TYPE_IDS}, "last_date": None} for g in counties}
-    for d in fema["disasters"].values():
-        t = incident_type(d["type"])
-        for g in _map_counties(d["counties"], ct, on_map):
-            rec = out[g]
-            rec["total"] += 1
-            rec[t] += 1
-            if rec["last_date"] is None or d["date"] > rec["last_date"]:
-                rec["last_date"] = d["date"]
+def national(rows: list[list]) -> dict:
+    out = {}
+    for y in PSP_YEARS:
+        reporting = [r for r in rows if r[1] == int(y) and r[2] is not None]
+        out[y] = {
+            "gminas": len(reporting),
+            "total": sum(r[2] for r in reporting),
+            "by_type": {tid: sum(r[3 + i] for r in reporting if r[3 + i] is not None) for i, tid in enumerate(TYPE_IDS)},
+        }
     return out
 
 
 def build() -> None:
     world = load_interim("_world")
-    fema_payload = load_interim_payload("fema_declarations")
-    fema = fema_payload["data"]
-    noaa_payload = load_interim_payload("noaa_billions")
-    noaa = noaa_payload["data"]
     counties = world["counties"]
-    on_map = set(counties)
-    ct = fema["ct_crosswalk"]
+    psp_payload = load_interim_payload("pl_psp")
+    psp = psp_payload["data"]
+    imgw_payload = load_interim_payload("imgw_warnings")
+    imgw = imgw_payload["data"]
 
-    per = county_declarations(fema, counties)
-    cols = ["geoid", "total", *TYPE_IDS, "last_date"]
-    rows = [[g, *(per[g][c] for c in cols[1:])] for g in counties]
+    known = {cat for _, cat, _, _ in PSP_TYPES} | {"OGÓŁEM"}
+    unmapped = [c for c in psp["categories"] if c not in known]
+    if unmapped:
+        raise ValueError(f"PSP categories without a type: {unmapped}")
 
-    states: dict[str, dict] = {}
-    for d in fema["disasters"].values():
-        s = states.setdefault(d["state"], {"total": 0, "statewide": 0, "by_type": {t: 0 for t in TYPE_IDS}})
-        s["total"] += 1
-        s["by_type"][incident_type(d["type"])] += 1
-        s["statewide"] += 1 if d["statewide"] else 0
+    rows = psp_rows(psp["gminas"], counties)
+    cols = ["geoid", "year", "total", *TYPE_IDS, "weather"]
+    pl_label = {pid: label for label, pid in PHENOMENA.items()}
+    imgw_states = {}
+    for fips in sorted(imgw["counts"][str(IMGW_YEARS[0])]):
+        imgw_states[fips] = {}
+        for y in imgw["counts"]:
+            by = imgw["counts"][y][fips]
+            imgw_states[fips][y] = {"total": sum(by.values()), "by_type": dict(by)}
 
-    as_of = fema["as_of"]
-    cutoff = (date.fromisoformat(as_of) - timedelta(days=RECENT_DAYS)).isoformat()
-    recent = []
-    for num, d in fema["disasters"].items():
-        if d["date"] < cutoff:
-            continue
-        mapped = sorted(_map_counties(d["counties"], ct, on_map))
-        recent.append({"disaster": int(num), "type": incident_type(d["type"]), "incident_type": d["type"],
-                       "title": d["title"].title(), "date": d["date"], "state": d["state"], "counties": mapped,
-                       "statewide": d["statewide"], "areas": len(d["counties"])})
-    recent.sort(key=lambda r: (r["date"], r["disaster"]), reverse=True)
-
-    by_year: dict[int, list] = {}
-    for e in noaa["events"]:
-        y = by_year.setdefault(int(e["begin"][:4]), [0, 0])
-        y[0] += 1
-        y[1] += e["cost_usd"]
-    y0, y1 = noaa["years"]
-    events = noaa["events"]
-    noaa_out = {
-        "years": [y0, y1], "final": noaa["final"], "unit": "USD, CPI-adjusted",
-        "rule": "Weather and climate disasters costing at least $1 billion each (CPI-adjusted). State figures "
-        "are each state's share of the events that touched it; events span states, so never sum states.",
-        "types": NOAA_TYPES,
-        "states": {st: {"count": v.get("count"), "cost_usd": v.get("cost_usd")} for st, v in sorted(noaa["states"].items())},
-        "national": {
-            "events": len(events), "cost_usd": sum(e["cost_usd"] for e in events),
-            "deaths": sum(e["deaths"] for e in events if e["deaths"] is not None),
-            "by_year": [{"year": y, "events": by_year.get(y, [0, 0])[0], "cost_usd": by_year.get(y, [0, 0])[1]}
-                        for y in range(y0, y1 + 1)],
-            "costliest": sorted(events, key=lambda e: -e["cost_usd"])[:10],
-        },
-    }
-
+    unit_en, unit_pl = _t("psp.unit_label")
+    rule_en, rule_pl = _t("psp.rule")
+    iu_en, iu_pl = _t("imgw.unit_label")
+    ir_en, ir_pl = _t("imgw.rule")
     write_web("disasters.json", {
         "version": 1,
-        "vintage": {"fema": fema_payload["vintage"], "noaa": noaa_payload["vintage"]},
-        "sources": ["fema_declarations", "noaa_billions"],
-        "fema": {
-            "window": [fema["window_start"], as_of], "as_of": as_of,
-            "rule": FEMA_RULE.format(start=fema["window_start"]),
-            "types": FEMA_TYPES,
+        "sources": ["pl_psp", "imgw_warnings"],
+        "vintage": {"psp": psp_payload["vintage"], "imgw": imgw_payload["vintage"]},
+        "psp": {
+            "years": [int(y) for y in PSP_YEARS], "unit": "interventions",
+            "unit_label": unit_en, "unit_label_pl": unit_pl,
+            "rule": rule_en, "rule_pl": rule_pl,
+            "types": [{"id": tid, "name": _t(f"psp.type.{tid}")[0], "name_pl": _t(f"psp.type.{tid}")[1],
+                       "psp_label": cat, "weather": w} for tid, cat, _, w in PSP_TYPES],
             "counties": {"columns": cols, "rows": rows},
-            "states": dict(sorted(states.items())),
-            "recent_days": RECENT_DAYS,
-            "recent": recent,
+            "national": national(rows),
         },
-        "noaa": noaa_out,
+        "imgw": {
+            "years": list(IMGW_YEARS), "level": 3, "unit": "warnings",
+            "unit_label": iu_en, "unit_label_pl": iu_pl,
+            "rule": ir_en, "rule_pl": ir_pl,
+            "types": [{"id": pid, "name": _t(f"imgw.type.{pid}")[0], "name_pl": _t(f"imgw.type.{pid}")[1],
+                       "imgw_label": pl_label[pid]} for pid, _ in IMGW_TYPES],
+            "states": imgw_states,
+        },
     })
-    hit = sum(1 for r in rows if r[1])
-    top = max(rows, key=lambda r: r[1])
-    print(f"    {len(fema['disasters'])} DR disasters; {hit} of {len(rows)} counties declared at least once "
-          f"(most: {top[0]} with {top[1]}); {len(recent)} in the last {RECENT_DAYS} days")
-
-
-# ---------------------------------------------------------------- check
+    hit = sum(1 for r in rows if r[2] and r[1] == 2024)
+    print(f"    {len(rows)} rows; {hit} gminas report 2024; IMGW degree-3 warnings 2024: "
+          f"{sum(v['2024']['total'] for v in imgw_states.values())}")
 
 
 def check(web_dir) -> list[tuple[str, str]]:
-    web_dir = Path(web_dir)
-    path = web_dir / "disasters.json"
+    path = Path(web_dir) / "disasters.json"
     if not path.exists():
-        return [("NOTE", "disasters.json not built (optional; run: uv run python -m pipeline build disasters --deps)")]
+        return [("NOTE", "disasters.json not built (run: uv run --frozen python -m pipeline build disasters --deps)")]
     out = []
     fail = lambda m: out.append(("FAIL", f"disasters.json: {m}"))
     doc = json.loads(path.read_text())
-    for k in ("version", "vintage", "sources", "fema", "noaa"):
+    for k in ("version", "vintage", "sources", "psp", "imgw"):
         if k not in doc:
             fail(f"missing key {k!r}")
-    if any(lv == "FAIL" for lv, _ in out):
+    if out:
         return out
-    fema, noaa = doc["fema"], doc["noaa"]
+    psp, imgw = doc["psp"], doc["imgw"]
+    ids = [t["id"] for t in psp["types"]]
+    if psp["counties"]["columns"] != ["geoid", "year", "total", *ids, "weather"]:
+        fail("psp.counties.columns do not match the types")
+        return out
+    rows = psp["counties"]["rows"]
     try:
-        world = json.loads((web_dir / "world.json").read_text())
-        geoids = [c.get("geoid") if isinstance(c, dict) else c for c in world.get("counties") or []] or None
-    except (OSError, ValueError):
+        geoids = [c.get("geoid") if isinstance(c, dict) else c for c in json.loads((Path(web_dir) / "world.json").read_text())["counties"]]
+    except (OSError, ValueError, KeyError):
         geoids = None
-    cols = fema.get("counties", {}).get("columns")
-    rows = fema.get("counties", {}).get("rows")
-    type_ids = [t.get("id") for t in fema.get("types", [])]
-    if cols != ["geoid", "total", *type_ids, "last_date"]:
-        fail(f"fema.counties.columns {cols} do not match the types")
-    elif not isinstance(rows, list):
-        fail("fema.counties.rows missing")
+    if geoids is not None and [r[0] for r in rows[::2]] != geoids:
+        fail("psp rows are not one per world.json county and year, in counties order")
+    bad = []
+    weather_ids = [t["id"] for t in psp["types"] if t["weather"]]
+    for r in rows:
+        vals = dict(zip(psp["counties"]["columns"], r))
+        if len(r) != len(vals) or any(vals[t] is None for t in weather_ids) != (vals["weather"] is None):
+            bad.append(r[:2])
+        elif vals["weather"] is not None and vals["weather"] != sum(vals[t] for t in weather_ids):
+            bad.append(r[:2])
+    if bad:
+        fail(f"{len(bad)} psp rows whose weather is not the sum of its weather types (e.g. {bad[:3]})")
     else:
-        if isinstance(geoids, list) and [r[0] for r in rows] != geoids:
-            fail("fema.counties rows are not in world.json counties order")
-        bad = [r[0] for r in rows if len(r) != len(cols) or not all(isinstance(v, int) and v >= 0 for v in r[1:-1])
-               or sum(r[2:-1]) != r[1] or (r[-1] is not None and not isinstance(r[-1], str))]
-        if bad:
-            fail(f"{len(bad)} county rows malformed or with types not summing to total (e.g. {bad[:3]})")
-        else:
-            hit = sum(1 for r in rows if r[1])
-            out.append(("PASS", f"fema: {len(rows)} counties, {hit} with at least one declaration, window "
-                                f"{fema.get('window')}, {len(fema.get('recent', []))} recent declarations"))
-    for st, v in (fema.get("states") or {}).items():
-        if sum(v.get("by_type", {}).values()) != v.get("total"):
-            fail(f"fema.states.{st}: by_type does not sum to total")
-            break
-    recent = fema.get("recent", [])
-    if [r.get("date") for r in recent] != sorted((r.get("date") for r in recent), reverse=True):
-        fail("fema.recent is not newest first")
-    nat = noaa.get("national", {})
-    if not noaa.get("states") or not nat.get("by_year"):
-        fail("noaa.states or noaa.national.by_year missing")
-    elif sum(y["events"] for y in nat["by_year"]) != nat.get("events"):
-        fail("noaa.national.by_year events do not sum to national.events")
+        out.append(("PASS", f"psp: {len(rows)} rows (gmina x year), {sum(1 for r in rows if r[2] is not None)} reporting"))
+    if not imgw.get("states") or len(imgw["states"]) != 16:
+        fail("imgw.states must hold the 16 voivodeships")
     else:
-        out.append(("PASS", f"noaa: {len(noaa['states'])} states/territories, {nat['events']} events "
-                            f"{noaa.get('years')}, ${nat['cost_usd'] / 1e12:.2f}T CPI-adjusted"
-                            + (" (final release)" if noaa.get("final") else "")))
-    size = path.stat().st_size
-    out.append(("PASS" if size < 600_000 else "NOTE", f"disasters.json is {size / 1e3:.0f} kB (lazy-loaded)"))
+        out.append(("PASS", f"imgw: 16 voivodeships x {len(imgw['years'])} years, "
+                            f"{sum(v['total'] for s in imgw['states'].values() for v in s.values())} degree-3 warnings"))
     return out
