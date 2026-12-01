@@ -3,7 +3,7 @@ export default {
   "co.summaryMany": "Największe firmy z siedzibą tutaj ({n})",
   "co.none": "Żadna firma z wykazu nie ma siedziby w tym powiecie. Spółek rozliczających się w podatkowej grupie kapitałowej wykaz nie obejmuje.",
   "co.methodTitle": "Firmy według branż ({year})",
-  "co.more": "+ {n} więcej",
+  "co.showMore": "Pokaż więcej (jeszcze {n})",
   "co.revLabel": "przychód",
   "co.logoPage": "Źródło logo: {name}",
   "co.sources": "Źródła: {list}.",

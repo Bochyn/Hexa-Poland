@@ -9,7 +9,8 @@ registerDict("pl", PL);
 registerDict("en", EN);
 
 const NONE = "–";
-const MAX_SHOWN = 3;
+const FIRST_SHOWN = 3;
+const MORE_STEP = 20;
 const txt = (o, k) => (lang() === "pl" && o?.[`${k}_pl`]) || o?.[k] || "";
 const num = (v) => typeof v === "number" && Number.isFinite(v);
 const revText = (v) => (num(v) ? money(v) : NONE);
@@ -39,24 +40,36 @@ export function sectionCompanies(file, cityId, section) {
 export function sectionCompaniesHtml(file, cityId, section, logos = null) {
   const box = sectionCompanies(file, cityId, section);
   if (!box) return "";
-  const shown = box.top.slice(0, MAX_SHOWN);
-  const moreCount = Math.max(0, box.n - shown.length);
-  const lead = cleanCompanyName(shown[0].name, { stripForm: true }) || cleanCompanyName(shown[0].name);
+  const lead = cleanCompanyName(box.top[0].name, { stripForm: true }) || cleanCompanyName(box.top[0].name);
   const sumLabel = box.n === 1 ? t("co.summaryOne") : t("co.summaryMany", { n: int(box.n) });
 
-  const rowLogos = shown.map((co) => logoHtml(co, logos));
+  const rowLogos = box.top.map((co) => logoHtml(co, logos));
   const anyLogo = rowLogos.some(Boolean);
-  const items = shown.map((co, i) => {
+  const items = box.top.map((co, i) => {
     const clean = cleanCompanyName(co.name);
     const tip = co.pkd ? `${co.name} (PKD ${co.pkd})` : co.name;
     const logoCol = anyLogo ? `<span class="co-logo-box">${rowLogos[i]}</span>` : "";
-    return `<li class="co-row${anyLogo ? " has-logo" : ""}" title="${esc(tip)}">${logoCol}<span class="co-name">${esc(clean)}</span><b class="co-rev" aria-label="${esc(t("co.revLabel"))}">${esc(revText(co.revenue))}</b></li>`;
+    return `<li class="co-row${anyLogo ? " has-logo" : ""}"${i < FIRST_SHOWN ? "" : " hidden"} title="${esc(tip)}">${logoCol}<span class="co-name">${esc(clean)}</span><b class="co-rev" aria-label="${esc(t("co.revLabel"))}">${esc(revText(co.revenue))}</b></li>`;
   }).join("");
 
-  const moreHtml = moreCount > 0 ? `<p class="co-more">${esc(t("co.more", { n: int(moreCount) }))}</p>` : "";
+  const rest = box.top.length - FIRST_SHOWN;
+  const moreHtml = rest > 0 ? `<button type="button" class="btn co-more" data-co-more>${esc(t("co.showMore", { n: int(rest) }))}</button>` : "";
   const notice = anyLogo && logos?.notice ? `<p class="muted co-notice">${esc(txt(logos.notice, "text"))}</p>` : "";
 
-  return `<details class="co-sec"><summary class="co-sum"><span class="co-sum-lbl">${esc(sumLabel)}:</span> <span class="co-sum-lead">${esc(lead)}</span></summary><ul class="co-list">${items}</ul>${moreHtml}${notice}</details>`;
+  return `<details class="co-sec" open><summary class="co-sum"><span class="co-sum-lbl">${esc(sumLabel)}:</span> <span class="co-sum-lead">${esc(lead)}</span></summary><ul class="co-list">${items}</ul>${moreHtml}${notice}</details>`;
+}
+
+export function showMoreCompanies(sec, step = MORE_STEP) {
+  const hidden = [...sec.querySelectorAll(".co-row[hidden]")];
+  hidden.slice(0, step).forEach((row) => { row.hidden = false; });
+  const left = Math.max(0, hidden.length - step);
+  const btn = sec.querySelector("[data-co-more]");
+  if (btn && left) btn.textContent = t("co.showMore", { n: int(left) });
+  else if (btn) {
+    if (btn.ownerDocument?.activeElement === btn) sec.querySelector(".co-sum")?.focus();
+    btn.remove();
+  }
+  return left;
 }
 
 export function companiesNoteHtml(file, sources = null, { none = false } = {}) {

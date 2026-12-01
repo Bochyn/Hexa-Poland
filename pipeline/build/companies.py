@@ -12,7 +12,6 @@ PRODUCES = ["companies.json"]
 
 NAME = "companies.json"
 YEAR = 2025
-TOP_N = 5
 SOURCES = ["pl_mf_cit", "pl_mf_wl", "pl_krs_pkd"]
 SIZE_SOURCE = "pl_gus_podmioty"
 SECTIONS = tuple("ABCDEFGHIJKLMNOPQRS")
@@ -79,12 +78,12 @@ RULES: list[dict] = [
         "source_id": "pl_mf_cit",
         "text": "No public register publishes how many people a named company employs in a given powiat. Instead, each "
         "industry lists the largest individual CIT taxpayers above the Ministry of Finance EUR 50 million revenue "
-        "threshold (tax year 2025, state of 1 August 2026), ordered by revenue (up to five shown per section). "
+        "threshold (tax year 2025, state of 1 August 2026), ordered by revenue (the first three of each section shown, the rest on request). "
         "Companies below the threshold are absent.",
         "text_pl": "Żaden rejestr publiczny nie publikuje liczby osób zatrudnionych przez konkretną firmę w powiecie. "
         "Zamiast tego przy każdej branży pokazano największych indywidualnych podatników CIT powyżej progu 50 mln euro "
         "przychodu z wykazu Ministerstwa Finansów (rok podatkowy 2025, stan na 1 sierpnia 2026), uszeregowanych według "
-        "przychodu (do pięciu w sekcji). Firm poniżej tego progu nie ma na liście.",
+        "przychodu (pierwsze trzy w sekcji widać od razu, resztę po kliknięciu). Firm poniżej tego progu nie ma na liście.",
     },
     {
         "id": "seat",
@@ -260,7 +259,7 @@ def build_doc(
                 -(r["tax_due"] or 0),
                 r["nip"],
             ))
-            sec_map[sec] = {"n": len(rows), "top": rows[:TOP_N]}
+            sec_map[sec] = {"n": len(rows), "top": rows}
         if sec_map:
             powiats_with_any += 1
         if "C" in sec_map:
@@ -457,7 +456,7 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
                     continue
                 total_classified += box["n"]
                 top = box.get("top")
-                if not isinstance(top, list) or not (1 <= len(top) <= min(TOP_N, box["n"])):
+                if not isinstance(top, list) or len(top) != box["n"]:
                     problems.append(f"powiat {pid} section {sec}: top length mismatch (n={box['n']}, len={len(top) if isinstance(top, list) else type(top).__name__})")
                     continue
                 prev_key = None

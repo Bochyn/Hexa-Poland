@@ -14,7 +14,7 @@ import { badgeHtml, cityDistricts, districtsHtml, districtsMethodHtml } from "./
 import { metroHtml, metroModel } from "./metro.js";
 import { placesHtml } from "./places.js";
 import { financeViewHtml, financeScopeShort, financeMethodHtml } from "../../ui/finance.js";
-import { sectionCompaniesHtml, companiesNoteHtml, companiesMethodHtml, noCompanies, sizeClassesHtml } from "../../ui/companies.js";
+import { sectionCompaniesHtml, companiesNoteHtml, companiesMethodHtml, noCompanies, sizeClassesHtml, showMoreCompanies } from "../../ui/companies.js";
 import { powiatLabel, powiatNote, powiatBenchmarks, WORKFORCE_BAR_MAX } from "../../ui/infoPanel.js";
 
 const TABS = [
@@ -644,6 +644,10 @@ export function render(el, m, h) {
       const html = sectionCompaniesHtml(file, m.city.id, host.dataset.wfCo, logos);
       host.innerHTML = html;
       host.hidden = !html;
+      host.onclick = (e) => {
+        const more = e.target.closest("[data-co-more]");
+        if (more) showMoreCompanies(more.closest(".co-sec"));
+      };
     }
     if (coNote) coNote.innerHTML = companiesNoteHtml(file, sources, { none: noCompanies(file, m.city.id) });
     if (coSizes) coSizes.innerHTML = sizeClassesHtml(file, m.city.id, sources);

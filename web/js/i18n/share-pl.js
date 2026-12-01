@@ -13,6 +13,7 @@ export default {
   "card.shareLead": "Mój powiat na mapie Hexa Poland: {name}, {rank}. Znajdź swój:",
   "card.shareLeadNoRank": "Mój powiat na mapie Hexa Poland: {name}. Znajdź swój:",
   "card.close": "Zamknij",
+  "card.openView": "Otwórz widok powiatu",
   "card.drawing": "Rysuję kartę…",
   "card.saved": "Zapisano {name}",
   "card.noData": "Brak danych dla tego powiatu.",

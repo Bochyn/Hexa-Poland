@@ -1489,7 +1489,7 @@ number), `pl_krs_pkd` (predominant PKD activity from the National Court Register
       "sections": {                           // PKD sections A..S (same 19 letters as nation.json industries) with >= 1 company
         "C": {
           "n": 42,                            // total listed taxpayers of this section seated in the powiat
-          "top": [                            // up to 5 companies, sorted by revenue desc (null last), tax_due desc, nip asc
+          "top": [                            // all n companies, sorted by revenue desc (null last), tax_due desc, nip asc
             {
               "nip": "7740001454",            // 10-digit NIP
               "name": "ORLEN SPÓŁKA AKCYJNA", // exact published taxpayer name (shortened in the browser with cleanCompanyName)
@@ -1524,8 +1524,11 @@ number), `pl_krs_pkd` (predominant PKD activity from the National Court Register
   companies are placed at their registered seat, not where employees work; only individual CIT taxpayers above EUR 50 million
   revenue are listed (tax capital groups are left out); revenue is the whole company's nationwide figure, not the powiat's.
 * **Pipeline check** (`pipeline/build/companies.py check()`): validates shape, required `_pl` texts, all 380 powiat ids against
-  `cities.json`, section keys in `A`–`S`, `top` length (`1..min(5, n)`), descending revenue ordering, non-null strings, and
+  `cities.json`, section keys in `A`–`S`, `top` length (exactly `n`), descending revenue ordering, non-null strings, and
   consistent counts.
+* **The whole list, three at first.** `top` holds every listed company of the section (up to about 400 in a Warsaw
+  section, about 4,100 in all). The Powiat View shows the first three of each section open and loads more on request; the
+  `scope` rule says so in both languages.
 
 ### places.json (lazy)
 
