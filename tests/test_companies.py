@@ -157,11 +157,11 @@ class BuilderAndCheckTest(unittest.TestCase):
         }
         return B.build_doc(powiats, taxpayers, entities, pkd, podmioty=podmioty)
 
-    def test_build_doc_sorts_caps_sums_and_counts_unclassified(self):
+    def test_build_doc_sorts_keeps_every_company_sums_and_counts_unclassified(self):
         doc = self._sample_doc()
         c_box = doc["cities"]["1465"]["sections"]["C"]
         self.assertEqual(c_box["n"], 6)
-        self.assertEqual(len(c_box["top"]), 5)
+        self.assertEqual(len(c_box["top"]), 6)
         self.assertEqual(
             [(r["nip"], r["revenue"], r["tax_due"]) for r in c_box["top"]],
             [
@@ -170,6 +170,7 @@ class BuilderAndCheckTest(unittest.TestCase):
                 ("1000000004", 400, None),
                 ("1000000003", 300, 0),
                 ("1000000001", 250, 15),
+                ("1000000006", None, None),
             ],
         )
         self.assertEqual(doc["cities"]["1465"]["unclassified"], 2)
@@ -218,6 +219,7 @@ class BuilderAndCheckTest(unittest.TestCase):
             "missing_powiat": lambda x: x["cities"].pop("0201"),
             "unknown_section": lambda x: x["cities"]["0201"]["sections"].__setitem__("Z", {"n": 1, "top": [doc["cities"]["1465"]["sections"]["C"]["top"][0]]}),
             "unsorted_top": lambda x: x["cities"]["1465"]["sections"]["C"]["top"].reverse(),
+            "truncated_top": lambda x: x["cities"]["1465"]["sections"]["C"]["top"].pop(),
             "bad_counts": lambda x: x["counts"].__setitem__("classified", 999),
             "unknown_source": lambda x: x["sources"].append("no_such_source"),
             "bad_size_band": lambda x: x["cities"]["1465"]["sizes"].pop("1000_plus"),
