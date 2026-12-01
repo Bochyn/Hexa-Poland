@@ -2,10 +2,10 @@
 
 ## Provenance
 
-Hexa Poland is made by Mateusz Bochyński (https://mateuszbochynski.com), Founder & Creator of Proposition Studio
-(https://propositionstudio.com). The repository started on 2026-11-27 as an unmodified import of usaciv by Andrej Karpathy
-(https://karpathy.ai/usaciv), released under the MIT licence, copyright (c) 2026 Andrej Karpathy. The licence text is
-in `LICENSE`. The engine, the art system and the architecture come from that project.
+Hexa Poland is made by Mateusz Bochyński (https://mateuszbochynski.com). The repository started on 2026-11-27 as an
+unmodified import of usaciv by Andrej Karpathy (https://karpathy.ai/usaciv), released under the MIT licence, copyright
+(c) 2026 Andrej Karpathy. The licence text is in `LICENSE`. The engine, the art system and the architecture come from
+that project.
 
 ## Changes in this fork
 
