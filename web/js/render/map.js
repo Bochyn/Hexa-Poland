@@ -10,6 +10,7 @@ import { drawSpits } from "./art/terrain.js";
 import { drawCityTile, cityTileVisible, cityIsDot, metroSpill } from "./art/city.js";
 import { drawRivers, shoreRegions } from "./art/water.js";
 import { lodFor } from "./art/lod.js";
+import { hexCellsPathData } from "../hex.js";
 import { drawNeighbourLand, drawNeighbourLabels } from "./neighbours.js";
 
 export const OCEAN_BG = MAP.sea;
@@ -233,22 +234,17 @@ function scratch(k, width, height) {
 function landPaths(w) {
   if (w._landPaths) return w._landPaths;
   const { grid } = w, owner = w.raw.owner;
-  const K = grid.corners.map(([x, y]) => [x * 1.03, y * 1.03]);
-  const P = { land: new Path2D(), forest: new Path2D(), built: new Path2D(), mountain: new Path2D() };
-  const add = (path, i) => {
-    const x = grid.cx(i), y = grid.cy(i);
-    path.moveTo(x + K[0][0], y + K[0][1]);
-    for (let k = 1; k < 6; k++) path.lineTo(x + K[k][0], y + K[k][1]);
-    path.closePath();
-  };
+  const cells = { land: [], forest: [], built: [], mountain: [] };
   for (let i = 0; i < grid.size; i++) {
     if (w.water[i] || owner[i] < 0) continue;
-    add(P.land, i);
+    cells.land.push(i);
     const cv = w.cover[i];
-    if (cv >= 1 && cv <= 3) add(P.forest, i);
-    if (cv === 9 || w.cityByCell.has(i)) add(P.built, i);
-    if (w.relief[i] >= 2) add(P.mountain, i);
+    if (cv >= 1 && cv <= 3) cells.forest.push(i);
+    if (cv === 9 || w.cityByCell.has(i)) cells.built.push(i);
+    if (w.relief[i] >= 2) cells.mountain.push(i);
   }
+  const P = {};
+  for (const [k, list] of Object.entries(cells)) P[k] = new Path2D(hexCellsPathData(grid, list, 1.03));
   return (w._landPaths = P);
 }
 

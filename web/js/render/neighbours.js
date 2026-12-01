@@ -1,4 +1,5 @@
 import { MAP } from "../palette.js";
+import { hexCellsPathData } from "../hex.js";
 
 const FONT = '600 {px}px "Source Sans 3", -apple-system, system-ui, sans-serif';
 export const NAME_SPACING = 0.42;
@@ -41,24 +42,12 @@ export function polishLakeCells(water, cellCountry, countries, polishNeighbours 
   return out;
 }
 
-function hexPath(grid, cells, grow) {
-  const path = new Path2D();
-  const K = grid.corners.map(([x, y]) => [x * grow, y * grow]);
-  for (const i of cells) {
-    const x = grid.cx(i), y = grid.cy(i);
-    path.moveTo(x + K[0][0], y + K[0][1]);
-    for (let k = 1; k < 6; k++) path.lineTo(x + K[k][0], y + K[k][1]);
-    path.closePath();
-  }
-  return path;
-}
-
 export function neighboursFor(w) {
   if (w._neighbours !== undefined) return w._neighbours;
   const { grid } = w, owner = w.raw.owner;
   const foreign = [];
   for (let i = 0; i < grid.size; i++) if (owner[i] === FOREIGN && !w.water[i]) foreign.push(i);
-  const N = { data: null, foreignHexes: hexPath(grid, foreign, 1.03), lakeCells: [], fills: [], fillBoxes: [], land: null, sea: null, lakes: null, borders: null };
+  const N = { data: null, foreignHexes: null, lakeCells: [], fills: [], fillBoxes: [], land: null, sea: null, lakes: null, borders: null };
   const d = w.neighbours;
   if (d && neighboursValid(d, w)) {
     const win = d.window;
@@ -70,7 +59,6 @@ export function neighboursFor(w) {
     });
     const kept = new Set(N.lakeCells);
     for (let i = 0; i < grid.size; i++) if (w.water[i] === 3 && !kept.has(i)) foreign.push(i);
-    N.foreignHexes = hexPath(grid, foreign, 1.03);
     N.land = new Path2D();
     for (const c of d.countries) {
       const p = new Path2D();
@@ -105,6 +93,7 @@ export function neighboursFor(w) {
   } else {
     for (let i = 0; i < grid.size; i++) if (w.water[i] === 3) N.lakeCells.push(i);
   }
+  N.foreignHexes = new Path2D(hexCellsPathData(grid, foreign, 1.03));
   return (w._neighbours = N);
 }
 

@@ -5,6 +5,20 @@ const NEIGHBOURS = [
   [[1, 0], [1, 1], [0, 1], [-1, 0], [0, -1], [1, -1]],
 ];
 
+const round3 = (v) => Math.round(v * 1000) / 1000;
+
+export function hexCellsPathData(grid, cells, grow = 1) {
+  const K = grid.corners.map(([x, y]) => [x * grow, y * grow]);
+  let d = "";
+  for (const i of cells) {
+    const x = grid.cx(i), y = grid.cy(i);
+    d += `M${round3(x + K[0][0])} ${round3(y + K[0][1])}`;
+    for (let k = 1; k < 6; k++) d += `L${round3(x + K[k][0])} ${round3(y + K[k][1])}`;
+    d += "Z";
+  }
+  return d;
+}
+
 export function makeGrid({ radius: R, cols, rows }) {
   const W = SQRT3 * R;
   const H = 1.5 * R;
