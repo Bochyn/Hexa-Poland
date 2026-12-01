@@ -114,6 +114,18 @@ class SlowPhoneTests(unittest.TestCase):
         self.assertTrue(rest["stopped"], rest)
         self.assertGreaterEqual(rest["redrawsResting"], 1, rest)
 
+    def test_a_resting_finger_that_trembles_still_sharpens_a_held_map(self):
+        tremble = self.r["tremble"]
+        self.assertTrue(tremble["stopped"], tremble)
+        self.assertGreaterEqual(tremble["redrawsResting"], 1, tremble)
+
+    def test_a_slow_device_taken_for_a_quick_one_is_caught_by_its_first_long_redraw(self):
+        mistaken = self.r["mistaken"]
+        self.assertTrue(mistaken["quickBefore"], mistaken)
+        self.assertGreaterEqual(mistaken["redrawsMoving"], 1, mistaken)
+        self.assertLessEqual(mistaken["redrawsMoving"], 2, mistaken)
+        self.assertTrue(mistaken["slowAfter"], mistaken)
+
     def test_a_lens_chosen_during_a_flight_is_drawn_before_the_flight_lands(self):
         lens = self.r["lens"]
         self.assertIsNotNone(lens["on"], lens)
@@ -155,7 +167,8 @@ class SafariEngineTests(unittest.TestCase):
     def test_a_full_redraw_of_the_whole_country_stays_cheap(self):
         self.assertLess(self.r["homeRedrawMs"], 150, self.r)
 
-    def test_a_drag_has_no_long_frame(self):
+    def test_a_drag_moves_the_map_and_has_no_long_frame(self):
+        self.assertTrue(self.r["dragMoved"], self.r)
         self.assertLess(self.r["dragWorstFrame"], 200, self.r)
 
     def test_a_tap_selects_the_powiat(self):

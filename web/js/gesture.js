@@ -31,6 +31,7 @@ export const SLOW_REDRAW_MS = 100;
 export const QUICK_REDRAW_MS = 70;
 export const HOLD_PAUSE_MS = 140;
 export const SETTLE_MS = 260;
+export const REST_SLOP = 3;
 
 export function coverShare(v, c) {
   const w = Math.min(v.x1, c.x1) - Math.max(v.x0, c.x0), h = Math.min(v.y1, c.y1) - Math.max(v.y0, c.y0);
@@ -77,3 +78,28 @@ export function redrawPace(keep = 3) {
     get slow() { return slow; },
   };
 }
+
+export function redrawStopwatch(pace) {
+  let open = null;
+  const close = (now) => {
+    pace.note(now - open.t0);
+    open = null;
+  };
+  return {
+    start(t0, epoch) {
+      open = { t0, epoch };
+      return open;
+    },
+    check(now, epoch) {
+      if (open && open.epoch === epoch && now - open.t0 > SLOW_REDRAW_MS) close(now);
+    },
+    finish(mark, now, epoch) {
+      if (open !== mark) return false;
+      if (mark.epoch === epoch) close(now);
+      else open = null;
+      return true;
+    },
+  };
+}
+
+export const fingerRests = (x0, y0, x, y) => Math.hypot(x - x0, y - y0) < REST_SLOP;

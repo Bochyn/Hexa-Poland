@@ -145,6 +145,41 @@ try {
   await sleep(1200);
   out.rest = { redrawsResting: (await count(rest0, rest1)).redraws, stopped: !(await run("window.__app.cam.moving")) };
 
+  const finger = (moves, before = "") => run(`(async () => {
+    const cv = document.getElementById("map"), moves = ${JSON.stringify(moves)}, pace = window.__app.perf.pace;
+    const fire = (type, [x, y]) => cv.dispatchEvent(new PointerEvent(type, {
+      pointerId: 9, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, bubbles: true, cancelable: true, buttons: type === "pointerup" ? 0 : 1,
+    }));
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    ${before}
+    const quickBefore = !pace.slow;
+    fire("pointerdown", moves[0]);
+    fire("pointermove", moves[1]);
+    const from = performance.now();
+    for (const spot of moves.slice(2)) {
+      await frame();
+      fire("pointermove", spot);
+    }
+    await frame();
+    const to = performance.now(), slowAfter = pace.slow;
+    fire("pointerup", moves[moves.length - 1]);
+    return { quickBefore, slowAfter, redraws: window.__redraws.filter((t) => t >= from && t < to).length };
+  })()`);
+
+  await flyTo("Kraków", 30);
+  await far("Gdańsk");
+  await sleep(350);
+  const trembling = [[cx, cy], [cx + 40, cy]];
+  for (let i = 0; i < 70; i++) trembling.push([cx + 40 + (i % 2 ? 1 : -1), cy]);
+  const tremble = await finger(trembling);
+  await sleep(1200);
+  out.tremble = { redrawsResting: tremble.redraws, stopped: !(await run("window.__app.cam.moving")) };
+
+  await flyTo("Kraków", 30);
+  const leaps = await finger([[340, 300], [205, 300], [70, 300], [205, 300], [340, 300], [205, 300], [70, 300]], "pace.note(1); pace.note(1); pace.note(1);");
+  await sleep(1800);
+  out.mistaken = { quickBefore: leaps.quickBefore, redrawsMoving: leaps.redraws, slowAfter: leaps.slowAfter };
+
   await flyTo("Kraków", 30);
   await far("Gdańsk");
   await sleep(150);
