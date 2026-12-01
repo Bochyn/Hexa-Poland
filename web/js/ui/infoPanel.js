@@ -1,4 +1,3 @@
-import { css } from "../color.js";
 import { compact, dec, esc, int, money, pct, popShort } from "../format.js";
 import { plural, t } from "../i18n.js";
 import { seatKind, shownPopulation } from "../country.js";
@@ -189,7 +188,6 @@ export function openCellPanel(ctx) {
   showPanel({
     kind: "cell",
     kindLabel: t("panel.kind.cell"),
-    stripe: css(w.stateColor[o] || [190, 190, 190]),
     title: t("cell.title", { n: list.length, cities: plural(list.length, [t("cell.city.one"), t("cell.city.few"), t("cell.city.many")]) }),
     sub: esc([gm ? t("cell.gmina", { name: gm.name }) : "", st ? t("panel.voivodeship.short", { name: voivodeshipName(st.name) }) : ""].filter(Boolean).join(", ")),
     sections: [{ title: esc(t("cell.cities")), html: cityRows(list) }],
@@ -212,8 +210,8 @@ export function showPanel(spec) {
     <div class="cp-close-pin">
       <button type="button" class="icon-btn cp-close" aria-label="${esc(t("panel.closeLabel"))}" title="${esc(t("panel.close"))}">${icon("close", "✕", { size: 13 })}</button>
     </div>
-    <div class="cp-head">
-      <div class="stripe" style="background:${spec.stripe}"></div>
+    <div class="cp-head${spec.stripe ? " has-stripe" : ""}">
+      ${spec.stripe ? `<div class="stripe" style="background:${spec.stripe}"></div>` : ""}
       <div class="cp-kind">${esc(kindLabel)}</div>
       <h2 class="cp-name">${spec.titleHtml ?? esc(spec.title)}</h2>
       ${spec.sub ? `<div class="cp-full">${spec.sub}</div>` : ""}
