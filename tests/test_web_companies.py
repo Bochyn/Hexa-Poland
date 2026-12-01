@@ -204,6 +204,9 @@ class WebCompaniesTest(unittest.TestCase):
 
     def test_show_more_reveals_twenty_at_a_time_then_drops_the_button(self):
         self.assertEqual(self.o["more"], [25, 20, "Show more (25 left)", 5, 0, True, True])
+        screen = (ROOT / "web/js/ext/cityView/screen.js").read_text()
+        self.assertIn('const more = e.target.closest("[data-co-more]");', screen)
+        self.assertIn('if (more) showMoreCompanies(more.closest(".co-sec"));', screen)
 
     def test_note_with_source_links(self):
         pl = self.o["plNote"]

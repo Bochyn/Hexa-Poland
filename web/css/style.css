@@ -853,6 +853,7 @@ body.panel-open #lens-area { right: calc(394px + var(--sa-r) + var(--dock-right,
 .cc-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 12px 18px; background: var(--glass-fill-strong); border-bottom: 1px solid var(--line); font-family: var(--serif); font-size: 18px; color: var(--text); }
 .cc-head b { flex: 1; font-weight: normal; letter-spacing: .04em; }
 .cc-view { background: var(--navy); border-color: var(--navy); color: var(--on-accent); }
+@media (max-width: 480px) { .cc-head { flex-wrap: wrap; } .cc-head b { flex-basis: 100%; } }
 .cc-view:hover, .cc-view:focus-visible { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .cc-close { background: var(--lens); border-color: var(--line-strong); color: var(--navy); }
 .cc-close:hover, .cc-close:focus-visible { background: var(--navy); border-color: var(--navy); color: var(--on-accent); }

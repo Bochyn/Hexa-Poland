@@ -65,7 +65,10 @@ export function showMoreCompanies(sec, step = MORE_STEP) {
   const left = Math.max(0, hidden.length - step);
   const btn = sec.querySelector("[data-co-more]");
   if (btn && left) btn.textContent = t("co.showMore", { n: int(left) });
-  else btn?.remove();
+  else if (btn) {
+    if (btn.ownerDocument?.activeElement === btn) sec.querySelector(".co-sum")?.focus();
+    btn.remove();
+  }
   return left;
 }
 

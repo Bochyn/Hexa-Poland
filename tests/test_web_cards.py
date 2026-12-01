@@ -19,13 +19,17 @@ class WebCardsTests(unittest.TestCase):
     def test_share_card_opens_the_powiat_view_unless_it_is_already_open(self):
         src = (ROOT / "web/js/app/share.js").read_text()
         card = src[src.index("export async function openCountyCard"):]
-        self.assertIn('const canView = !!app && !(app.mode === "city" && app.cityView?.city?.id === id);', card)
-        self.assertIn('data-act="view">${esc(t("card.openView"))}</button>', card)
-        self.assertIn('else if (act === "view") { close(); app.cityView?.open(app.cityById?.get(id) || id); }', card)
+        self.assertIn('const canView = () => typeof app?.cityView?.open === "function" && !(app.mode === "city" && app.cityView.city?.id === id);', card)
+        self.assertIn('data-act="view"${canView() ? "" : " hidden"}>${esc(t("card.openView"))}</button>', card)
+        self.assertIn('app?.on?.("extensions", showView);', card)
+        self.assertIn('app?.off?.("extensions", showView);', card)
+        self.assertIn('else if (act === "view" && canView()) { close(); app.cityView.open(app.cityById?.get(id) || id); }', card)
         self.assertLess(card.index('act === "view"'), card.index("else if (!info) return;"))
         for lang, label in (("en", "Open Powiat View"), ("pl", "Otwórz widok powiatu")):
             self.assertIn(f'"card.openView": "{label}"', (ROOT / f"web/js/i18n/share-{lang}.js").read_text())
         self.assertIn(".cc-view {", (ROOT / "web/css/style.css").read_text())
+        ext = (ROOT / "web/js/ext/index.js").read_text()
+        self.assertIn('app.emit?.("extensions", installed);', ext)
 
     def test_entry_source_is_not_stored(self):
         for f in ("web/js/main.js", "web/js/app/urlstate.js", "web/js/app/share.js"):
