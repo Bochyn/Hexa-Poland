@@ -1,4 +1,4 @@
-import { Camera } from "./camera.js";
+import { Camera, mapPixelRatio } from "./camera.js";
 import { slugify } from "./slug.js";
 import { prepareWorld, applyLens, stateIndex, LABEL_FONT } from "./world.js";
 import * as mapRender from "./render/map.js";
@@ -51,6 +51,7 @@ const PANEL_W = 394;
 const TOPBAR_H = 56;
 const CACHE_MARGIN = matchMedia("(pointer: coarse)").matches ? 80 : 160;
 const PAN_LEAD = 0.6;
+const ZOOM_OUT_LEAD = 1.5;
 const FONT_WAIT_MS = 1500;
 const SELECT_ANIM_MS = 33;
 const isMobile = () => matchMedia("(max-width: 700px)").matches;
@@ -97,6 +98,7 @@ async function main() {
   const ctx = canvas.getContext("2d");
   const cam = new Camera(world.width, world.height);
   let dpr = 1;
+  let cacheDpr = 1;
   let hits = [];
   let queued = false;
   let userMoved = false;
@@ -140,7 +142,7 @@ async function main() {
     `${state.lens?.id ?? "terrain"}|${state.band ? state.band.join(",") : ""}|${state.showResources ? 1 : 0}|${bordersKey()}|${dpr}|${cam.w}x${cam.h}` +
     `|${state.selectedCity?.id ?? ""}|${resourceFilterSig(state.resourceFilter)}|${layers ? layersSig() : ""}`;
 
-  function renderStatic(lead = null) {
+  function renderStatic(lead = null, view = null) {
     const t0 = performance.now();
     const look = `${state.lens?.id ?? "terrain"}|${w.reliefImage ? "relief" : ""}`;
     const fadeMs = motionMs("mid");
@@ -151,15 +153,15 @@ async function main() {
       lensFade = { cv: spare.cv, vp: cache.vp, t0, ms: fadeMs, fresh: true };
     } else if (cache.look !== look) lensFade = null;
     cache.look = look;
-    const s = cam.scale;
-    const v = cam.view();
+    const s = view ? view.s : cam.scale;
+    const v = view || cam.view();
     const m = CACHE_MARGIN / s;
     const ox = lead ? lead[0] * PAN_LEAD * m : 0, oy = lead ? lead[1] * PAN_LEAD * m : 0;
     const vp = {
-      x0: v.x0 - m + ox, y0: v.y0 - m + oy, x1: v.x1 + m + ox, y1: v.y1 + m + oy, s, dpr,
+      x0: v.x0 - m + ox, y0: v.y0 - m + oy, x1: v.x1 + m + ox, y1: v.y1 + m + oy, s, dpr: cacheDpr,
       cssW: cam.w + 2 * CACHE_MARGIN, cssH: cam.h + 2 * CACHE_MARGIN,
     };
-    const W = Math.ceil(vp.cssW * dpr), H = Math.ceil(vp.cssH * dpr);
+    const W = Math.ceil(vp.cssW * cacheDpr), H = Math.ceil(vp.cssH * cacheDpr);
     if (cache.cv.width !== W || cache.cv.height !== H) {
       cache.cv.width = W;
       cache.cv.height = H;
@@ -204,7 +206,7 @@ async function main() {
       const hw = (cam.w / 2 + CACHE_MARGIN) / s, hh = (cam.h / 2 + CACHE_MARGIN) / s;
       const y0 = cy - hh, sh = (2 * hh) / WARM_STRIPS;
       for (let k = 0; k < WARM_STRIPS; k++) {
-        warm.jobs.push({ x0: cx - hw, x1: cx + hw, y0: y0 + k * sh, y1: y0 + (k + 1) * sh, s, dpr });
+        warm.jobs.push({ x0: cx - hw, x1: cx + hw, y0: y0 + k * sh, y1: y0 + (k + 1) * sh, s, dpr: cacheDpr });
       }
     }
     if (warm.jobs.length) warm.handle = idle(runWarm);
@@ -231,6 +233,12 @@ async function main() {
     if (warm.jobs.length) warm.handle = idle(runWarm);
   }
 
+  function zoomOutView() {
+    const z = cam.zoomTarget;
+    if (!z || z.scale >= cam.scale) return null;
+    return cam.zoomView(cam.clampScale(cam.scale / ZOOM_OUT_LEAD));
+  }
+
   function record(list, ms) {
     list.push(ms);
     if (list.length > 60) list.shift();
@@ -250,7 +258,7 @@ async function main() {
     if (stale && staticRenderDue({ gesture: gestureZoom, hasCache: !!c, keyMatches: sameKey, now: t0, lastRender: lastStaticAt, cover: c ? coverShare(v, c) : 0, ratio })) {
       const pan = sameKey && cam.scale === c.s && !gestureZoom
         ? [v.x0 < c.x0 ? -1 : v.x1 > c.x1 ? 1 : 0, v.y0 < c.y0 ? -1 : v.y1 > c.y1 ? 1 : 0] : null;
-      renderStatic(pan);
+      renderStatic(pan, pan ? null : zoomOutView());
       if (!settling) scheduleWarm();
     } else if (stale && gestureZoom && t0 - lastStaticAt < GESTURE_RENDER_MS && !pinchRetry) {
       pinchRetry = setTimeout(() => { pinchRetry = 0; requestDraw(); }, GESTURE_RENDER_MS - (t0 - lastStaticAt));
@@ -373,8 +381,9 @@ async function main() {
   }
 
   function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
     const cw = Math.max(1, innerWidth), ch = Math.max(1, innerHeight);
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cacheDpr = mapPixelRatio(window.devicePixelRatio, cw, ch);
     canvas.width = Math.round(cw * dpr);
     canvas.height = Math.round(ch * dpr);
     cam.resize(cw, ch);
