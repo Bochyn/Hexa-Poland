@@ -178,4 +178,4 @@ is not affiliated with or endorsed by any game publisher.
 
 ## Author
 
-Mateusz Bochyński ([mateuszbochynski.com](https://mateuszbochynski.com)), Founder & Creator of [Proposition Studio](https://propositionstudio.com).
+[Mateusz Bochyński](https://mateuszbochynski.com) · [LinkedIn](https://www.linkedin.com/in/mateusz-bochy%C5%84ski/) · [X](https://x.com/M8Mateusz)
