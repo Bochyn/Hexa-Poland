@@ -376,6 +376,8 @@ class SheetTests(unittest.TestCase):
         self.assertNotRegex(style, r"\.cp-close \{[^}]*position: static;")
         self.assertRegex(style, r"#city-panel\.sheet-full, \.app-dock\.sheet-full \{ top: calc\(var\(--topbar-h\) \+ 6px\); height: auto; \}")
         self.assertRegex(style, r"\.sheet-grip \{[^}]*height: 44px;")
+        self.assertRegex(style, r"\.sheet-grip \{[^}]*background: var\(--fill-solid\);")
+        self.assertRegex(style, r"\.cv-dock \.cv-tabs, \.app-dock\.adv-dock \.adv-head \{ background: var\(--fill-solid\); \}")
         self.assertRegex(style, r"\.app-dock\.adv-dock \.adv-grip \{[^}]*position: sticky; top: 0;")
         self.assertRegex(style, r"\.app-dock\.adv-dock \.adv-head \{ top: 44px;")
         self.assertRegex(style, r"\.yield-grid \{ grid-template-columns: repeat\(5, minmax\(0, auto\)\);")

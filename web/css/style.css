@@ -118,6 +118,7 @@
 
   --glass-fill: linear-gradient(180deg, rgb(255 255 255 / .68), rgb(246 246 246 / .64));
   --glass-fill-strong: rgb(250 250 250 / .94);
+  --fill-solid: rgb(250 250 250);
   --glass-blur: blur(8px) saturate(1.35);
 
   --glass-fill-dense: rgb(250 250 250 / .9);
@@ -777,8 +778,9 @@ body.panel-open #lens-area { right: calc(394px + var(--sa-r) + var(--dock-right,
   .sheet-grip {
     display: block; position: sticky; top: 0; z-index: 6; width: 100%; height: 44px; margin: 0; padding: 0;
     border: 0; border-radius: var(--radius-panel) var(--radius-panel) 0 0;
-    background: var(--glass-fill-strong); cursor: pointer; touch-action: none;
+    background: var(--fill-solid); cursor: pointer; touch-action: none;
   }
+  .cv-dock .cv-tabs, .app-dock.adv-dock .adv-head { background: var(--fill-solid); }
   .sheet-grip::before { content: ""; position: absolute; left: 50%; top: 20px; width: 44px; height: 4px; margin-left: -22px; border-radius: 2px; background: var(--line-strong); }
   .sheet-grip:focus-visible { outline: none; box-shadow: none; }
   .sheet-grip:focus-visible::before { outline: 2px solid var(--focus); outline-offset: 4px; box-shadow: 0 0 0 2px var(--focus-halo); }
