@@ -13,6 +13,7 @@ export default {
   "card.shareLead": "My powiat on Hexa Poland: {name}, {rank}. Find yours:",
   "card.shareLeadNoRank": "My powiat on Hexa Poland: {name}. Find yours:",
   "card.close": "Close",
+  "card.openView": "Open Powiat View",
   "card.drawing": "Drawing the card…",
   "card.saved": "Saved {name}",
   "card.noData": "No data for this powiat.",

@@ -744,8 +744,9 @@ export async function openCountyCard(app, cityOrId) {
   const back = document.createElement("div");
   back.className = "cc-back";
   const canShareApi = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const canView = !!app && !(app.mode === "city" && app.cityView?.city?.id === id);
   back.innerHTML = `<div class="cc-box" role="dialog" aria-modal="true" aria-labelledby="cc-title">
-    <div class="cc-head"><b id="cc-title"></b><button type="button" class="btn cc-close" data-act="close" aria-label="${esc(t("card.close"))} (Esc)" title="${esc(t("card.close"))} (Esc)">${icon("close", "✕", { size: 13 })}<span>${esc(t("card.close"))}</span><kbd aria-hidden="true">Esc</kbd></button></div>
+    <div class="cc-head"><b id="cc-title"></b>${canView ? `<button type="button" class="btn cc-view" data-act="view">${esc(t("card.openView"))}</button>` : ""}<button type="button" class="btn cc-close" data-act="close" aria-label="${esc(t("card.close"))} (Esc)" title="${esc(t("card.close"))} (Esc)">${icon("close", "✕", { size: 13 })}<span>${esc(t("card.close"))}</span><kbd aria-hidden="true">Esc</kbd></button></div>
     <div class="cc-facts"></div>
     <div class="cc-img"></div>
     <div class="cc-bar">
@@ -786,6 +787,7 @@ export async function openCountyCard(app, cityOrId) {
   back.addEventListener("click", async (e) => {
     const act = e.target.closest("[data-act]")?.dataset.act;
     if (act === "close") close();
+    else if (act === "view") { close(); app.cityView?.open(app.cityById?.get(id) || id); }
     else if (!info) return;
     else if (act === "copy") {
       emitAction("share", { channel: "card-copy" });
