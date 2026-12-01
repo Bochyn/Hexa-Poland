@@ -27,6 +27,10 @@ export function nearestRect(rects, x, y, padY = 0) {
 
 export const GESTURE_MIN_COVER = 0.6;
 export const GESTURE_MAX_BLUR = 3;
+export const SLOW_REDRAW_MS = 100;
+export const QUICK_REDRAW_MS = 70;
+export const HOLD_PAUSE_MS = 140;
+export const SETTLE_MS = 260;
 
 export function coverShare(v, c) {
   const w = Math.min(v.x1, c.x1) - Math.max(v.x0, c.x0), h = Math.min(v.y1, c.y1) - Math.max(v.y0, c.y0);
@@ -34,8 +38,36 @@ export function coverShare(v, c) {
   return w > 0 && h > 0 && area > 0 ? (w * h) / area : 0;
 }
 
-export function staticRenderDue({ gesture, hasCache, keyMatches, now, lastRender, cover = 0, ratio = 1 }) {
-  if (!gesture || !hasCache || !keyMatches) return true;
+export function staticRenderDue({ gesture, hasCache, keyMatches, now, lastRender, cover = 0, ratio = 1, hold = false }) {
+  if (!hasCache || !keyMatches) return true;
+  if (hold) return false;
+  if (!gesture) return true;
   if (cover >= GESTURE_MIN_COVER && ratio <= GESTURE_MAX_BLUR) return false;
   return now - lastRender >= GESTURE_RENDER_MS;
+}
+
+export function heldRedraw({ slow, busy, paused, rest, sameLook }) {
+  return !!slow && !!sameLook && !paused && (!!busy || rest < SETTLE_MS);
+}
+
+export function redrawPace(keep = 3) {
+  const last = [];
+  let slow = false;
+  const cost = () => {
+    if (!last.length) return 0;
+    const middle = [...last].sort((a, b) => a - b)[Math.floor((last.length - 1) / 2)];
+    return Math.max(last[last.length - 1], middle);
+  };
+  return {
+    note(ms) {
+      if (!(ms >= 0) || !Number.isFinite(ms)) return;
+      last.push(ms);
+      if (last.length > keep) last.shift();
+      const c = cost();
+      if (c > SLOW_REDRAW_MS) slow = true;
+      else if (c < QUICK_REDRAW_MS) slow = false;
+    },
+    get cost() { return cost(); },
+    get slow() { return slow; },
+  };
 }
