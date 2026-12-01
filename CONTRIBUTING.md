@@ -46,9 +46,17 @@ uv run --frozen python -m pipeline serve                 # the site on http://12
 uv run --frozen python -m unittest discover -s tests     # all tests
 uv run --frozen python -m pipeline check                 # validate web/data
 uv run --frozen python -m pipeline all                   # fetch, process, build, then check
+HEXA_BROWSER_TESTS=1 uv run --frozen python -m unittest tests.test_browser_phone   # the map on a phone, in a real browser
 ```
 
 Always run `uv` with `--frozen`; `uv.lock` does not change.
+
+The last command is not part of the default run. It opens the map in headless Chrome as a phone, once at full speed and
+once as a slow device (a touch screen, a processor slowed four times, no graphics card), and checks that a drag, a pinch
+and a flight to a powiat never wait for a full redraw and that the map sharpens afterwards. It needs Chrome, found on its
+usual path or through `CHROME_PATH`, and nothing else. The same file tests the Safari engine when `HEXA_PLAYWRIGHT`
+points at a `playwright-core` folder installed outside the repository, with its WebKit build downloaded. Run it after any
+change to drawing or gestures: the Safari engine and slow phones fail in ways desktop Chrome does not show.
 
 Developer tools: `node web/dev/cards/pages.mjs --base <site address>/ --out dist` writes the static powiat pages without
 a browser, `web/dev/art.html` shows every drawn icon, and `node web/dev/trailer/render.mjs --out <dir>` renders the
@@ -63,6 +71,7 @@ a browser, `web/dev/art.html` shows every drawn icon, and `node web/dev/trailer/
 | `web/dev/` | Developer pages: the powiat page generator, the trailer renderer, the art gallery |
 | `docs/DATA_CONTRACTS.md` | The contract of every file in `web/data/` |
 | `tests/` | The test suite; `test_web_*.py` run the browser code under Node |
+| `tests/browser/` | Scripts that drive a real browser for `test_browser_phone.py` |
 | `tools/` | The pre-push scan and its hook installer |
 
 ## Data rules

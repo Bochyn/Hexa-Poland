@@ -55,7 +55,16 @@ export class Minimap {
       ctx.fillRect((g.cx(i) - g.W / 2) * k, (g.cy(i) - g.H / 2) * k, cw, ch);
     }
     this.sig = "";
+    this.built = true;
     this.draw();
+  }
+
+  backdrop(ctx, cam) {
+    if (!this.built) return false;
+    const [x, y] = cam.toScreen(0, 0);
+    const k = cam.scale / (this.k * this.dpr);
+    ctx.drawImage(this.base, x, y, this.base.width * k, this.base.height * k);
+    return true;
   }
 
   draw() {

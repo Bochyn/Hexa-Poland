@@ -17,7 +17,7 @@ import { Minimap } from "./ui/minimap.js";
 import { icon } from "./ui/icon.js";
 import { initSearch } from "./app/search.js";
 import { createEmitter, createHashState, createModes, createUi, createMapToggles } from "./app/api.js";
-import { DOUBLE_MS, TAP_GUARD_MS, GESTURE_RENDER_MS, TOUCH_PLATE_PAD, tapPlan, leftTapSpot, touchReach, nearestRect, staticRenderDue, coverShare } from "./gesture.js";
+import { DOUBLE_MS, TAP_GUARD_MS, GESTURE_RENDER_MS, HOLD_PAUSE_MS, TOUCH_PLATE_PAD, tapPlan, leftTapSpot, touchReach, nearestRect, staticRenderDue, coverShare, redrawPace, heldRedraw, heldWait } from "./gesture.js";
 import { drawHighlight, drawOverlays, invalidateHighlight, highlightBounds } from "./render/overlays.js";
 import { resourceFilterSig, layerActive, layerError, indexResourceHits, findResourceHit, Z as LAYER_Z } from "./render/map.js";
 import { installExtensions } from "./ext/index.js";
@@ -111,7 +111,16 @@ async function main() {
   let animTimer = 0;
   let lastCamSig = "";
   let lastUrlCamSig = "";
-  const perf = { static: [], frame: [], warm: [] };
+  let lastMoveAt = 0;
+  let lastBusyAt = 0;
+  let pauseTimer = 0;
+  let settleTimer = 0;
+  let paceProbe = 0;
+  let shownEpoch = 0;
+  let drawnCam = "";
+  let warmWanted = false;
+  const pace = redrawPace();
+  const perf = { static: [], frame: [], warm: [], pace };
 
   const minimap = new Minimap(document.getElementById("minimap"), w, cam, (x, y) => {
     userMoved = true;
@@ -138,9 +147,9 @@ async function main() {
     return `${l.id}:${vis}:${sig}`;
   }).join(";");
   const bordersKey = () => (state.borders === "powiat" && w.powiatEdges ? "p" : "v");
-  const cacheKey = (layers = true) =>
+  const cacheKey = (layers = true, selection = true) =>
     `${state.lens?.id ?? "terrain"}|${state.band ? state.band.join(",") : ""}|${state.showResources ? 1 : 0}|${bordersKey()}|${dpr}|${cam.w}x${cam.h}` +
-    `|${state.selectedCity?.id ?? ""}|${resourceFilterSig(state.resourceFilter)}|${layers ? layersSig() : ""}`;
+    `|${selection ? state.selectedCity?.id ?? "" : ""}|${resourceFilterSig(state.resourceFilter)}|${layers ? layersSig() : ""}`;
 
   function renderStatic(lead = null, view = null) {
     const t0 = performance.now();
@@ -176,9 +185,28 @@ async function main() {
     cache.vp = vp;
     cache.key = cacheKey();
     cache.base = cacheKey(false);
+    cache.loose = cacheKey(false, false);
     if (lensFade?.fresh) { lensFade.fresh = false; lensFade.t0 = performance.now(); }
     lastStaticAt = performance.now();
     record(perf.static, lastStaticAt - t0);
+    timeRedraw(t0);
+  }
+
+  function timeRedraw(t0) {
+    if (paceProbe || document.hidden) return;
+    const epoch = shownEpoch, drawnAt = lastStaticAt;
+    paceProbe = requestAnimationFrame(() => requestAnimationFrame(() => {
+      paceProbe = 0;
+      if (epoch === shownEpoch && !document.hidden && drawnAt === lastStaticAt) pace.note(performance.now() - t0);
+      if (warmWanted && !pace.slow) scheduleWarm();
+      warmWanted = false;
+    }));
+  }
+
+  function waitForPause() {
+    lastMoveAt = performance.now();
+    clearTimeout(pauseTimer);
+    pauseTimer = 0;
   }
 
   const WARM_STEPS = [1.25, 0.8];
@@ -255,11 +283,23 @@ async function main() {
     const covers = sameKey && v.x0 >= c.x0 && v.y0 >= c.y0 && v.x1 <= c.x1 && v.y1 <= c.y1;
     const ratio = c ? cam.scale / c.s : 1;
     const stale = !covers || (!settling && Math.abs(ratio - 1) > 1e-3) || ratio > 2;
-    if (stale && staticRenderDue({ gesture: gestureZoom, hasCache: !!c, keyMatches: sameKey, now: t0, lastRender: lastStaticAt, cover: c ? coverShare(v, c) : 0, ratio })) {
+    const touching = pointers.size > 0;
+    const camNow = `${cam.x},${cam.y},${cam.scale}`;
+    const busy = settling || touching || camNow !== drawnCam;
+    drawnCam = camNow;
+    if (busy) lastBusyAt = t0;
+    const paused = touching && !moving && t0 - lastMoveAt >= HOLD_PAUSE_MS;
+    const rest = t0 - Math.max(lastBusyAt, lastStaticAt);
+    const hold = heldRedraw({ slow: pace.slow, busy, paused, rest, sameLook: !!c && cache.loose === cacheKey(false, false) });
+    if (stale && staticRenderDue({ gesture: gestureZoom, hold, hasCache: !!c, keyMatches: sameKey || hold, now: t0, lastRender: lastStaticAt, cover: c ? coverShare(v, c) : 0, ratio })) {
       const pan = sameKey && cam.scale === c.s && !gestureZoom
         ? [v.x0 < c.x0 ? -1 : v.x1 > c.x1 ? 1 : 0, v.y0 < c.y0 ? -1 : v.y1 > c.y1 ? 1 : 0] : null;
       renderStatic(pan, pan ? null : zoomOutView());
-      if (!settling) scheduleWarm();
+      warmWanted = !settling;
+    } else if (stale && hold) {
+      const wait = heldWait({ touching, moving, rest, sinceMove: t0 - lastMoveAt });
+      if (wait?.timer === "pause" && !pauseTimer) pauseTimer = setTimeout(() => { pauseTimer = 0; requestDraw(); }, wait.ms);
+      if (wait?.timer === "settle" && !settleTimer) settleTimer = setTimeout(() => { settleTimer = 0; requestDraw(); }, wait.ms);
     } else if (stale && gestureZoom && t0 - lastStaticAt < GESTURE_RENDER_MS && !pinchRetry) {
       pinchRetry = setTimeout(() => { pinchRetry = 0; requestDraw(); }, GESTURE_RENDER_MS - (t0 - lastStaticAt));
     }
@@ -271,6 +311,7 @@ async function main() {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = true;
+    if (v.x0 < vp.x0 || v.y0 < vp.y0 || v.x1 > vp.x1 || v.y1 > vp.y1) minimap.backdrop(ctx, cam);
     const [dx, dy] = cam.toScreen(vp.x0, vp.y0);
     ctx.drawImage(cache.cv, dx, dy, vp.cssW * k, vp.cssH * k);
     if (lensFade) {
@@ -982,6 +1023,7 @@ async function main() {
   canvas.addEventListener("pointerdown", (e) => {
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { canvas.setPointerCapture(e.pointerId); } catch {  }
+    lastMoveAt = performance.now();
     cam.stop();
     syncHold();
     if (pointers.size === 1) drag = { x0: e.clientX, y0: e.clientY, moved: false };
@@ -1009,6 +1051,7 @@ async function main() {
       cam.panBy(cx - pinch.cx, cy - pinch.cy);
       pinch = { dist, cx, cy };
       moved();
+      waitForPause();
       requestDraw();
       return;
     }
@@ -1019,6 +1062,7 @@ async function main() {
         canvas.classList.add("dragging");
         if (start) cam.panBy(p.x - drag.x0, p.y - drag.y0); else cam.panBy(dx, dy);
         moved();
+        waitForPause();
         requestDraw();
       }
     }
@@ -1198,6 +1242,7 @@ async function main() {
   window.addEventListener("resize", resize);
   window.addEventListener("map:fonts", () => { if (booted) requestDraw(); });
   document.addEventListener("visibilitychange", () => {
+    shownEpoch++;
     if (document.hidden) return;
     if (Math.min(window.devicePixelRatio || 1, 2) !== dpr || Math.max(1, innerWidth) !== cam.w || Math.max(1, innerHeight) !== cam.h) resize();
     else requestDraw();

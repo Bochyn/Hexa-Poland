@@ -60,7 +60,6 @@ export function drawStatic(ctx, vp, w, opts) {
   const Rpx = R * s;
   const lod = lodFor(Rpx);
   const W = w.raw.width, H = w.raw.height;
-  const owner = w.raw.owner;
   const lens = !!opts.lens;
   const { r0, r1, c0, c1 } = grid.range(vp.x0, vp.y0, vp.x1, vp.y1);
   const worldT = (c = ctx) => c.setTransform(dpr * s, 0, 0, dpr * s, -vp.x0 * dpr * s, -vp.y0 * dpr * s);
@@ -134,9 +133,12 @@ export function drawStatic(ctx, vp, w, opts) {
     w.reliefHooked = true;
     w.reliefLoad?.then((img) => img && opts.app.invalidate?.());
   }
+  const side = P.side;
+  for (const i of cells) if (side[i] === LAND_INSIDE) tile(ctx, i);
   ctx.save();
-  clipPoland(ctx, w);
-  for (const i of cells) if (!w.water[i] && owner[i] >= 0) tile(ctx, i);
+  ctx.clip(shoreRegions(w).land, "evenodd");
+  for (const i of cells) if (side[i] === LAND_RIM) tile(ctx, i);
+  ctx.clip(P.land);
   lap("land");
   drawRelief(ctx, w, lens, vp);
   lap("relief");
@@ -231,26 +233,39 @@ function scratch(k, width, height) {
   return c;
 }
 
+export const LAND_INSIDE = 1;
+export const LAND_RIM = 2;
+
+export function landSides(w) {
+  const { grid } = w, owner = w.raw.owner;
+  const land = (i) => i >= 0 && !w.water[i] && owner[i] >= 0;
+  const side = new Uint8Array(grid.size);
+  for (let i = 0; i < grid.size; i++) {
+    if (!land(i)) continue;
+    side[i] = LAND_INSIDE;
+    for (let d = 0; d < 6; d++) {
+      if (!land(grid.neighbour(i, d))) { side[i] = LAND_RIM; break; }
+    }
+  }
+  return side;
+}
+
 function landPaths(w) {
   if (w._landPaths) return w._landPaths;
-  const { grid } = w, owner = w.raw.owner;
+  const { grid } = w;
+  const side = landSides(w);
   const cells = { land: [], forest: [], built: [], mountain: [] };
   for (let i = 0; i < grid.size; i++) {
-    if (w.water[i] || owner[i] < 0) continue;
+    if (!side[i]) continue;
     cells.land.push(i);
     const cv = w.cover[i];
     if (cv >= 1 && cv <= 3) cells.forest.push(i);
     if (cv === 9 || w.cityByCell.has(i)) cells.built.push(i);
     if (w.relief[i] >= 2) cells.mountain.push(i);
   }
-  const P = {};
+  const P = { side };
   for (const [k, list] of Object.entries(cells)) P[k] = new Path2D(hexCellsPathData(grid, list, 1.03));
   return (w._landPaths = P);
-}
-
-function clipPoland(c, w) {
-  c.clip(shoreRegions(w).land, "evenodd");
-  c.clip(landPaths(w).land);
 }
 
 const BLUR = typeof CanvasRenderingContext2D !== "undefined" && "filter" in CanvasRenderingContext2D.prototype;
