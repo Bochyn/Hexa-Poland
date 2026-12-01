@@ -1,5 +1,12 @@
 import { motionMs } from "./palette.js";
 
+export const VIEW_PIXEL_BUDGET = 11e6;
+
+export function mapPixelRatio(ratio, w, h) {
+  const r = ratio || 1;
+  return Math.max(Math.min(1, r), Math.min(r, 2, Math.sqrt(VIEW_PIXEL_BUDGET / (w * h))));
+}
+
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
 export class Camera {
@@ -142,6 +149,16 @@ export class Camera {
   clamp() {
     this.x = Math.min(this.worldW, Math.max(0, this.x));
     this.y = Math.min(this.worldH, Math.max(0, this.y));
+  }
+
+  zoomView(s) {
+    const z = this.zoomTarget;
+    const ax = z ? z.sx : this.w / 2, ay = z ? z.sy : this.h / 2;
+    const [wx, wy] = this.toWorld(ax, ay);
+    const x = Math.min(this.worldW, Math.max(0, wx - (ax - this.w / 2) / s));
+    const y = Math.min(this.worldH, Math.max(0, wy - (ay - this.h / 2) / s));
+    const hw = this.w / 2 / s, hh = this.h / 2 / s;
+    return { s, x0: x - hw, y0: y - hh, x1: x + hw, y1: y + hh };
   }
 
   view() {

@@ -162,6 +162,38 @@ console.log(JSON.stringify({
         self.assertEqual(r["powiatPath"], [{"style": "rgba(32,48,60,0.7975)", "hasPath": True, "ops": 2}])
         self.assertEqual(r["perSide"], ["rgba(32,48,60,0.2)", "rgba(32,48,60,0.55)"])
 
+    def test_late_relief_redraws_the_map_once(self):
+        script = """
+import { makeGrid } from "./web/js/hex.js";
+import { drawStatic } from "./web/js/render/map.js";
+globalThis.Path2D = class { constructor() {} moveTo() {} lineTo() {} closePath() {} rect() {} addPath() {} };
+const ctx = new Proxy({ canvas: { width: 200, height: 200 }, measureText: () => ({ width: 20 }), getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }) }, {
+  get: (t, k) => (k in t ? t[k] : () => {}),
+  set: (t, k, v) => ((t[k] = v), true),
+});
+const grid = makeGrid({ radius: 5, cols: 4, rows: 4 });
+const n = grid.size;
+const world = (reliefLoad) => ({
+  grid,
+  raw: { owner: new Int16Array(n).fill(0), states: [], lakes: [], rivers: [], spits: [] },
+  water: new Uint8Array(n), cover: new Uint8Array(n), relief: new Uint8Array(n),
+  colors: new Array(n).fill("#ededed"), stateColor: [], cityByCell: new Map(), borderEdges: new Map(),
+  reliefImage: null, reliefLoad,
+});
+const vp = { x0: 0, y0: 0, x1: 40, y1: 40, s: 2, cssW: 80, cssH: 80, dpr: 1 };
+const draws = async (reliefLoad) => {
+  let calls = 0;
+  const w = world(reliefLoad), app = { invalidate: () => calls++ };
+  drawStatic(ctx, vp, w, { labels: false, app });
+  drawStatic(ctx, vp, w, { labels: false, app });
+  await new Promise((r) => setTimeout(r, 0));
+  return calls;
+};
+console.log(JSON.stringify({ arrived: await draws(Promise.resolve({ width: 1 })), missing: await draws(Promise.resolve(null)) }));
+"""
+        out = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(out.stdout), {"arrived": 1, "missing": 0})
+
     def test_site_flights_keep_landing_scale_6(self):
         script = """
 import { makeGrid } from "./web/js/hex.js";
@@ -297,9 +329,11 @@ console.log(JSON.stringify(misses));
 
 
 class StartTests(unittest.TestCase):
-    def test_loading_screen_waits_for_the_relief_and_the_first_frame(self):
+    def test_loading_screen_waits_for_the_first_frame_and_the_relief_fades_in(self):
         src = (ROOT / "web/js/main.js").read_text(encoding="utf-8")
-        self.assertRegex(src, r"await Promise\.race\(\[w\.reliefLoad,")
+        self.assertNotRegex(src, r"await[^;\n]*reliefLoad")
+        self.assertIn('const look = `${state.lens?.id ?? "terrain"}|${w.reliefImage ? "relief" : ""}`;', src)
+        self.assertIn("if (cache.vp && cache.look !== look && fadeMs > 0", src)
         self.assertIn('const dropLoading = () => document.getElementById("loading")?.remove();', src)
         self.assertIn("requestAnimationFrame(() => requestAnimationFrame(dropLoading));", src)
         self.assertRegex(src, r"setTimeout\(dropLoading, \d+\)")
@@ -317,6 +351,10 @@ class StartTests(unittest.TestCase):
     def test_relief_is_preloaded(self):
         html = (ROOT / "web/index.html").read_text(encoding="utf-8")
         self.assertRegex(html, r'<link rel="preload" as="image" href="data/relief\.png"')
+
+    def test_relief_yields_bandwidth_to_the_boot_data(self):
+        html = (ROOT / "web/index.html").read_text(encoding="utf-8")
+        self.assertRegex(html, r'href="data/relief\.png" fetchpriority="low"')
 
 
 if __name__ == "__main__":
