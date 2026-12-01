@@ -128,12 +128,39 @@ try {
   await sleep(1200);
   out.view.closedTo = await run("window.__app.mode ?? null");
 
+  const far = (name) => run(`(() => {
+    const a = window.__app, g = a.w.grid, c = a.data.cities.find((x) => x.name === ${JSON.stringify(name)} && x.tier === "city");
+    a.flyTo(g.cx(c.cell), g.cy(c.cell), 30 / g.R, 300);
+    return true;
+  })()`);
+
+  await flyTo("Kraków", 30);
+  await far("Gdańsk");
+  await sleep(350);
+  const rest0 = await now();
+  await touch("touchStart", [[cx, cy]]);
+  await sleep(1100);
+  const rest1 = await now();
+  await touch("touchEnd", []);
+  await sleep(1200);
+  out.rest = { redrawsResting: (await count(rest0, rest1)).redraws, stopped: !(await run("window.__app.cam.moving")) };
+
+  await flyTo("Kraków", 30);
+  await far("Gdańsk");
+  await sleep(150);
   const lens0 = await now();
   await run(`(window.__app.setLens(window.__app.data.lenses.lenses[0].id), true)`);
+  await sleep(100);
+  await still();
+  const landed = await now();
   await sleep(1500);
   const first = (await run("window.__redraws")).find((t) => t >= lens0);
-  out.lens = { on: await run("window.__app.state.lens?.id ?? null"), redrawAfterMs: first == null ? null : Math.round(first - lens0) };
+  out.lens = {
+    on: await run("window.__app.state.lens?.id ?? null"),
+    redrawAfterMs: first == null ? null : Math.round(first - lens0), landedAfterMs: Math.round(landed - lens0),
+  };
 
+  out.staticMs = Math.round(await run(`(() => { const a = [...window.__app.perf.static].sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : 0; })()`));
   out.pace = Math.round(await run("window.__app.perf.pace.cost"));
   out.slow = await run("window.__app.perf.pace.slow");
   out.errors = page.errors.slice(0, 10);

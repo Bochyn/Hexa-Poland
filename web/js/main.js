@@ -17,7 +17,7 @@ import { Minimap } from "./ui/minimap.js";
 import { icon } from "./ui/icon.js";
 import { initSearch } from "./app/search.js";
 import { createEmitter, createHashState, createModes, createUi, createMapToggles } from "./app/api.js";
-import { DOUBLE_MS, TAP_GUARD_MS, GESTURE_RENDER_MS, HOLD_PAUSE_MS, SETTLE_MS, TOUCH_PLATE_PAD, tapPlan, leftTapSpot, touchReach, nearestRect, staticRenderDue, coverShare, redrawPace, heldRedraw } from "./gesture.js";
+import { DOUBLE_MS, TAP_GUARD_MS, GESTURE_RENDER_MS, HOLD_PAUSE_MS, TOUCH_PLATE_PAD, tapPlan, leftTapSpot, touchReach, nearestRect, staticRenderDue, coverShare, redrawPace, heldRedraw, heldWait } from "./gesture.js";
 import { drawHighlight, drawOverlays, invalidateHighlight, highlightBounds } from "./render/overlays.js";
 import { resourceFilterSig, layerActive, layerError, indexResourceHits, findResourceHit, Z as LAYER_Z } from "./render/map.js";
 import { installExtensions } from "./ext/index.js";
@@ -117,6 +117,8 @@ async function main() {
   let settleTimer = 0;
   let paceProbe = 0;
   let shownEpoch = 0;
+  let drawnCam = "";
+  let warmWanted = false;
   const pace = redrawPace();
   const perf = { static: [], frame: [], warm: [], pace };
 
@@ -192,18 +194,19 @@ async function main() {
 
   function timeRedraw(t0) {
     if (paceProbe || document.hidden) return;
-    const epoch = shownEpoch;
+    const epoch = shownEpoch, drawnAt = lastStaticAt;
     paceProbe = requestAnimationFrame(() => requestAnimationFrame(() => {
       paceProbe = 0;
-      if (epoch === shownEpoch && !document.hidden) pace.note(performance.now() - t0);
+      if (epoch === shownEpoch && !document.hidden && drawnAt === lastStaticAt) pace.note(performance.now() - t0);
+      if (warmWanted && !pace.slow) scheduleWarm();
+      warmWanted = false;
     }));
   }
 
   function waitForPause() {
     lastMoveAt = performance.now();
-    if (!pace.slow) return;
     clearTimeout(pauseTimer);
-    pauseTimer = setTimeout(() => { pauseTimer = 0; if (pointers.size) requestDraw(); }, HOLD_PAUSE_MS);
+    pauseTimer = 0;
   }
 
   const WARM_STEPS = [1.25, 0.8];
@@ -281,18 +284,22 @@ async function main() {
     const ratio = c ? cam.scale / c.s : 1;
     const stale = !covers || (!settling && Math.abs(ratio - 1) > 1e-3) || ratio > 2;
     const touching = pointers.size > 0;
-    const busy = settling || touching;
+    const camNow = `${cam.x},${cam.y},${cam.scale}`;
+    const busy = settling || touching || camNow !== drawnCam;
+    drawnCam = camNow;
     if (busy) lastBusyAt = t0;
-    const paused = touching && t0 - lastMoveAt >= HOLD_PAUSE_MS;
+    const paused = touching && !moving && t0 - lastMoveAt >= HOLD_PAUSE_MS;
     const rest = t0 - Math.max(lastBusyAt, lastStaticAt);
     const hold = heldRedraw({ slow: pace.slow, busy, paused, rest, sameLook: !!c && cache.loose === cacheKey(false, false) });
     if (stale && staticRenderDue({ gesture: gestureZoom, hold, hasCache: !!c, keyMatches: sameKey || hold, now: t0, lastRender: lastStaticAt, cover: c ? coverShare(v, c) : 0, ratio })) {
       const pan = sameKey && cam.scale === c.s && !gestureZoom
         ? [v.x0 < c.x0 ? -1 : v.x1 > c.x1 ? 1 : 0, v.y0 < c.y0 ? -1 : v.y1 > c.y1 ? 1 : 0] : null;
       renderStatic(pan, pan ? null : zoomOutView());
-      if (!settling && !pace.slow) scheduleWarm();
-    } else if (stale && hold && !busy) {
-      if (!settleTimer) settleTimer = setTimeout(() => { settleTimer = 0; requestDraw(); }, SETTLE_MS - rest + 1);
+      warmWanted = !settling;
+    } else if (stale && hold) {
+      const wait = heldWait({ touching, moving, rest, sinceMove: t0 - lastMoveAt });
+      if (wait?.timer === "pause" && !pauseTimer) pauseTimer = setTimeout(() => { pauseTimer = 0; requestDraw(); }, wait.ms);
+      if (wait?.timer === "settle" && !settleTimer) settleTimer = setTimeout(() => { settleTimer = 0; requestDraw(); }, wait.ms);
     } else if (stale && gestureZoom && t0 - lastStaticAt < GESTURE_RENDER_MS && !pinchRetry) {
       pinchRetry = setTimeout(() => { pinchRetry = 0; requestDraw(); }, GESTURE_RENDER_MS - (t0 - lastStaticAt));
     }

@@ -50,6 +50,12 @@ export function heldRedraw({ slow, busy, paused, rest, sameLook }) {
   return !!slow && !!sameLook && !paused && (!!busy || rest < SETTLE_MS);
 }
 
+export function heldWait({ touching, moving, rest, sinceMove }) {
+  if (touching) return { timer: "pause", ms: Math.max(1, HOLD_PAUSE_MS - sinceMove + 1) };
+  if (moving) return null;
+  return { timer: "settle", ms: Math.max(1, SETTLE_MS - rest + 1) };
+}
+
 export function redrawPace(keep = 3) {
   const last = [];
   let slow = false;

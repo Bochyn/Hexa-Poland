@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 SCRIPT = """
-import { staticRenderDue, redrawPace, heldRedraw, SLOW_REDRAW_MS, QUICK_REDRAW_MS, HOLD_PAUSE_MS, SETTLE_MS } from "./web/js/gesture.js";
+import { staticRenderDue, redrawPace, heldRedraw, heldWait, SLOW_REDRAW_MS, QUICK_REDRAW_MS, HOLD_PAUSE_MS, SETTLE_MS } from "./web/js/gesture.js";
 import { makeGrid } from "./web/js/hex.js";
 globalThis.Path2D = class { constructor() {} moveTo() {} lineTo() {} closePath() {} rect() {} addPath() {} };
 const blank = new Proxy({}, { get: () => () => {}, set: () => true });
@@ -43,6 +43,14 @@ console.log(JSON.stringify({
   freeMotion: due({}),
   steps, odd: [odd.cost, odd.slow], stays,
   limits: [SLOW_REDRAW_MS, HOLD_PAUSE_MS, SETTLE_MS, QUICK_REDRAW_MS],
+  waits: {
+    fingerJustLanded: heldWait({ touching: true, moving: false, rest: 0, sinceMove: 40 }),
+    fingerLongStill: heldWait({ touching: true, moving: true, rest: 0, sinceMove: 5000 }),
+    flying: heldWait({ touching: false, moving: true, rest: 0, sinceMove: 9000 }),
+    justStopped: heldWait({ touching: false, moving: false, rest: 100, sinceMove: 9000 }),
+    jumped: heldWait({ touching: false, moving: false, rest: 0, sinceMove: 9000 }),
+    longStopped: heldWait({ touching: false, moving: false, rest: 5000, sinceMove: 9000 }),
+  },
   held: {
     moving: held({}), fast: held({ slow: false }), fingerStill: held({ paused: true }), otherLook: held({ sameLook: false }),
     justStopped: held({ busy: false, rest: SETTLE_MS - 1 }), settled: held({ busy: false, rest: SETTLE_MS }),
@@ -84,6 +92,16 @@ class RedrawPaceTests(unittest.TestCase):
             "moving": True, "fast": False, "fingerStill": False, "otherLook": False, "justStopped": True, "settled": False,
         })
 
+    def test_a_held_redraw_always_has_a_frame_coming_a_timer_or_a_moving_camera(self):
+        slow, pause, settle, quick = self.r["limits"]
+        waits = self.r["waits"]
+        self.assertEqual(waits["fingerJustLanded"], {"timer": "pause", "ms": pause - 40 + 1})
+        self.assertEqual(waits["fingerLongStill"], {"timer": "pause", "ms": 1})
+        self.assertIsNone(waits["flying"])
+        self.assertEqual(waits["justStopped"], {"timer": "settle", "ms": settle - 100 + 1})
+        self.assertEqual(waits["jumped"], {"timer": "settle", "ms": settle + 1})
+        self.assertEqual(waits["longStopped"], {"timer": "settle", "ms": 1})
+
     def test_the_minimap_base_is_drawn_over_the_whole_world_as_the_backdrop(self):
         self.assertFalse(self.r["early"])
         self.assertTrue(self.r["late"])
@@ -101,14 +119,18 @@ class MainHoldsRedrawsTest(unittest.TestCase):
         src = (ROOT / "web/js/main.js").read_text(encoding="utf-8")
         self.assertIn("const pace = redrawPace();", src)
         self.assertIn("timeRedraw(t0);", src)
-        self.assertIn("if (epoch === shownEpoch && !document.hidden) pace.note(performance.now() - t0);", src)
-        self.assertIn("const paused = touching && t0 - lastMoveAt >= HOLD_PAUSE_MS;", src)
+        self.assertIn("if (epoch === shownEpoch && !document.hidden && drawnAt === lastStaticAt) pace.note(performance.now() - t0);", src)
+        self.assertIn("const busy = settling || touching || camNow !== drawnCam;", src)
+        self.assertIn("const paused = touching && !moving && t0 - lastMoveAt >= HOLD_PAUSE_MS;", src)
         self.assertIn("const rest = t0 - Math.max(lastBusyAt, lastStaticAt);", src)
         self.assertIn("const hold = heldRedraw({ slow: pace.slow, busy, paused, rest, sameLook: !!c && cache.loose === cacheKey(false, false) });", src)
-        self.assertIn("if (!settling && !pace.slow) scheduleWarm();", src)
+        self.assertIn("warmWanted = !settling;", src)
+        self.assertIn("if (warmWanted && !pace.slow) scheduleWarm();", src)
         self.assertIn("staticRenderDue({ gesture: gestureZoom, hold, hasCache: !!c, keyMatches: sameKey || hold,", src)
         self.assertIn("cache.loose = cacheKey(false, false);", src)
-        self.assertIn("settleTimer = setTimeout(() => { settleTimer = 0; requestDraw(); }, SETTLE_MS - rest + 1);", src)
+        self.assertIn("const wait = heldWait({ touching, moving, rest, sinceMove: t0 - lastMoveAt });", src)
+        self.assertIn('if (wait?.timer === "pause" && !pauseTimer) pauseTimer = setTimeout(() => { pauseTimer = 0; requestDraw(); }, wait.ms);', src)
+        self.assertIn('if (wait?.timer === "settle" && !settleTimer) settleTimer = setTimeout(() => { settleTimer = 0; requestDraw(); }, wait.ms);', src)
         backdrop = src.index("minimap.backdrop(ctx, cam);")
         self.assertLess(backdrop, src.index("ctx.drawImage(cache.cv, dx, dy, vp.cssW * k, vp.cssH * k);"))
         self.assertEqual(src.count("waitForPause();"), 2)

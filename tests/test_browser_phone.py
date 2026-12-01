@@ -109,11 +109,17 @@ class SlowPhoneTests(unittest.TestCase):
         self.assertTrue(view["dock"], view)
         self.assertIsNone(view["closedTo"], view)
 
-    def test_a_lens_is_drawn_without_waiting_for_the_map_to_settle(self):
+    def test_a_finger_resting_on_a_held_map_sharpens_it(self):
+        rest = self.r["rest"]
+        self.assertTrue(rest["stopped"], rest)
+        self.assertGreaterEqual(rest["redrawsResting"], 1, rest)
+
+    def test_a_lens_chosen_during_a_flight_is_drawn_before_the_flight_lands(self):
         lens = self.r["lens"]
         self.assertIsNotNone(lens["on"], lens)
         self.assertIsNotNone(lens["redrawAfterMs"], lens)
-        self.assertLess(lens["redrawAfterMs"], 1000, lens)
+        self.assertGreater(lens["landedAfterMs"], 400, lens)
+        self.assertLess(lens["redrawAfterMs"], lens["landedAfterMs"], lens)
 
 
 @unittest.skipUnless(CHROME, "set HEXA_BROWSER_TESTS=1, with Chrome and Node 22 installed, to drive a real browser")
@@ -128,8 +134,9 @@ class FastPhoneTests(unittest.TestCase):
         self.assertEqual(self.r["tap"]["selected"], self.r["tap"]["wanted"], self.r["tap"])
 
     def test_a_fast_device_keeps_redrawing_during_a_gesture(self):
-        if self.r["slow"]:
+        if self.r["staticMs"] > 25:
             self.skipTest("this machine draws the map too slowly to count as a fast device")
+        self.assertFalse(self.r["slow"], self.r["pace"])
         self.assertGreaterEqual(self.r["drag"]["redrawsMoving"], 1, self.r["drag"])
         self.assertGreaterEqual(self.r["pinch"]["redrawsMoving"], 1, self.r["pinch"])
         self.assertLess(self.r["drag"]["worstFrameMoving"], 150, self.r["drag"])
