@@ -51,7 +51,6 @@ const PANEL_W = 394;
 const TOPBAR_H = 56;
 const CACHE_MARGIN = matchMedia("(pointer: coarse)").matches ? 80 : 160;
 const PAN_LEAD = 0.6;
-const RELIEF_WAIT_MS = 4000;
 const FONT_WAIT_MS = 1500;
 const SELECT_ANIM_MS = 33;
 const isMobile = () => matchMedia("(max-width: 700px)").matches;
@@ -121,7 +120,7 @@ async function main() {
   const pedia = initPedia({ world, nation, lenses: lensFile, sources: sources || [], w, resources, states, onReport: (key) => reports.open(key) });
   const help = initHelp();
 
-  const cache = { cv: document.createElement("canvas"), key: null, base: null, vp: null, hits: { resources: [] }, lens: null };
+  const cache = { cv: document.createElement("canvas"), key: null, base: null, vp: null, hits: { resources: [] }, look: null };
   let cctx = cache.cv.getContext("2d");
   const spare = { cv: null, ctx: null };
   let lensFade = null;
@@ -143,15 +142,15 @@ async function main() {
 
   function renderStatic(lead = null) {
     const t0 = performance.now();
-    const lensId = state.lens?.id ?? "terrain";
+    const look = `${state.lens?.id ?? "terrain"}|${w.reliefImage ? "relief" : ""}`;
     const fadeMs = motionMs("mid");
-    if (cache.vp && cache.lens !== lensId && fadeMs > 0 && !document.hidden) {
+    if (cache.vp && cache.look !== look && fadeMs > 0 && !document.hidden) {
       if (!spare.cv) { spare.cv = document.createElement("canvas"); spare.ctx = spare.cv.getContext("2d"); }
       [cache.cv, spare.cv] = [spare.cv, cache.cv];
       [cctx, spare.ctx] = [spare.ctx, cctx];
       lensFade = { cv: spare.cv, vp: cache.vp, t0, ms: fadeMs, fresh: true };
-    } else if (cache.lens !== lensId) lensFade = null;
-    cache.lens = lensId;
+    } else if (cache.look !== look) lensFade = null;
+    cache.look = look;
     const s = cam.scale;
     const v = cam.view();
     const m = CACHE_MARGIN / s;
@@ -1304,7 +1303,6 @@ async function main() {
   window.__app = app;
 
   renderTopbar(nation);
-  await Promise.race([w.reliefLoad, new Promise((r) => setTimeout(r, RELIEF_WAIT_MS))]);
   resize();
   setLens(null);
   dock.render(null, null);

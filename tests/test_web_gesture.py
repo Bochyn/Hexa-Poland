@@ -297,9 +297,11 @@ console.log(JSON.stringify(misses));
 
 
 class StartTests(unittest.TestCase):
-    def test_loading_screen_waits_for_the_relief_and_the_first_frame(self):
+    def test_loading_screen_waits_for_the_first_frame_and_the_relief_fades_in(self):
         src = (ROOT / "web/js/main.js").read_text(encoding="utf-8")
-        self.assertRegex(src, r"await Promise\.race\(\[w\.reliefLoad,")
+        self.assertNotRegex(src, r"await[^;\n]*reliefLoad")
+        self.assertIn('const look = `${state.lens?.id ?? "terrain"}|${w.reliefImage ? "relief" : ""}`;', src)
+        self.assertIn("if (cache.vp && cache.look !== look && fadeMs > 0", src)
         self.assertIn('const dropLoading = () => document.getElementById("loading")?.remove();', src)
         self.assertIn("requestAnimationFrame(() => requestAnimationFrame(dropLoading));", src)
         self.assertRegex(src, r"setTimeout\(dropLoading, \d+\)")
@@ -317,6 +319,10 @@ class StartTests(unittest.TestCase):
     def test_relief_is_preloaded(self):
         html = (ROOT / "web/index.html").read_text(encoding="utf-8")
         self.assertRegex(html, r'<link rel="preload" as="image" href="data/relief\.png"')
+
+    def test_relief_yields_bandwidth_to_the_boot_data(self):
+        html = (ROOT / "web/index.html").read_text(encoding="utf-8")
+        self.assertRegex(html, r'href="data/relief\.png" fetchpriority="low"')
 
 
 if __name__ == "__main__":
