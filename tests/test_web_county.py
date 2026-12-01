@@ -279,7 +279,7 @@ class WebCountyTests(unittest.TestCase):
         self.assertEqual([g["name"] for g in v], sorted((g["name"] for g in v), key=lambda s: s.replace("ł", "l￿").replace("ś", "s￿").replace("ą", "a￿")))
         self.assertEqual(v[0]["name"], "dolnośląskie")
         self.assertEqual(self.o["chrome"][0], self.o["chrome"][1])
-        for key in ("siteName", "tagline", "home", "index", "indexTitle", "indexDescription", "indexLead", "openMap", "facts", "rank", "budget", "companies",
+        for key in ("siteName", "tagline", "home", "privacy", "index", "indexTitle", "indexDescription", "indexLead", "openMap", "facts", "rank", "budget", "companies",
                     "neighbours", "sources", "voivodeship", "seat", "largest", "gmina", "cityRights", "otherLang", "author", "license", "cardAlt", "estimated", "year", "share", "perResident"):
             self.assertIn(key, self.o["chrome"][0])
 

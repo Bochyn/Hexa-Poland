@@ -11,7 +11,7 @@ import { openCityPanel, closeCityPanel } from "./ui/cityPanel.js";
 import { openStatePanel } from "./ui/statePanel.js";
 import { installSheetSwipe, openCellPanel, powiatLabel, seatPop } from "./ui/infoPanel.js";
 import { voivodeshipName } from "./ui/tx.js";
-import { initPedia } from "./ui/pedia.js";
+import { initPedia, almanacPage } from "./ui/pedia.js";
 import { initYieldReports } from "./ui/yieldReport.js";
 import { Minimap } from "./ui/minimap.js";
 import { icon } from "./ui/icon.js";
@@ -716,6 +716,11 @@ async function main() {
         const h = homeView();
         cam.flyTo(h.x, h.y, h.s, 650);
         userMoved = false;
+      }
+      const page = almanacPage(p.almanac);
+      if (page) {
+        pedia.open(page);
+        url.soon();
       }
       requestDraw();
     },
