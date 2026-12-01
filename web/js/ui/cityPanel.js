@@ -1,4 +1,3 @@
-import { css } from "../color.js";
 import { dec, esc, int, money, pct, popShort } from "../format.js";
 import { t } from "../i18n.js";
 import { isCapital } from "../world.js";
@@ -95,8 +94,6 @@ export function openCityPanel(city, ctx) {
   const { w, nation } = ctx;
   const n = nation.nation || {};
   const town = isTown(city);
-  const owner = city.cell != null ? w.raw.owner[city.cell] : -1;
-  const col = css(w.stateColor[owner] || [190, 190, 190]);
   const states = stateChips(city, w, !!ctx.onState);
   const head = panelHead(city);
   const cardButton = ctx.onCard
@@ -111,7 +108,6 @@ export function openCityPanel(city, ctx) {
     showPanel({
       kind: "city",
       kindLabel: t("panel.kind.town"),
-      stripe: col,
       title: head.title,
       titleHtml: esc(head.title),
       sub: `${head.sub}${states ? `<div class="chips">${states}</div>` : ""}`,
@@ -139,7 +135,6 @@ export function openCityPanel(city, ctx) {
   showPanel({
     kind: "city",
     kindLabel: t(city.powiat_rights ? "cv.kind.rights" : "cv.kind.land"),
-    stripe: col,
     title: head.title,
     titleHtml: `${isCapital(city) ? `<span class="cap" title="${esc(t("panel.capital"))}">★</span> ` : ""}${esc(head.title)}`,
     sub: `${head.sub}${states ? `<div class="chips">${states}</div>` : ""}`,

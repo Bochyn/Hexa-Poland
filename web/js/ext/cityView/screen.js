@@ -463,6 +463,12 @@ function footer(m) {
   </div>`;
 }
 
+function stickyOffset(el) {
+  const nav = el?.querySelector?.(".cv-tabs");
+  const grip = el?.querySelector?.(".cv-grip");
+  return (grip?.offsetHeight || 0) + (nav?.offsetHeight || 0);
+}
+
 export function goToSection(el, id) {
   const target = id === "economy" ? "finance" : id;
   const sec = el?.querySelector(`[data-sec="${target}"]`);
@@ -473,8 +479,7 @@ export function goToSection(el, id) {
       const det = sec.querySelector("details");
       if (det) det.open = true;
     }
-    const nav = el.querySelector(".cv-tabs");
-    el.scrollTop = Math.max(0, sec.offsetTop - (nav?.offsetHeight || 0) - 4);
+    el.scrollTop = Math.max(0, sec.offsetTop - stickyOffset(el) - 4);
     el.onscroll?.();
   };
   align();
@@ -570,7 +575,7 @@ export function render(el, m, h) {
     if (!s || s.hidden) return;
     chosen = b.dataset.tab;
     runSpy();
-    const top = () => Math.max(0, s.offsetTop - (nav?.offsetHeight || 0) - 4);
+    const top = () => Math.max(0, s.offsetTop - stickyOffset(el) - 4);
     el.scrollTo({ top: top(), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     clearTimeout(reaim);
     reaim = setTimeout(() => { if (s.isConnected && Math.abs(el.scrollTop - top()) > 8) el.scrollTo({ top: top(), behavior: "auto" }); }, 700);
@@ -579,7 +584,7 @@ export function render(el, m, h) {
     const items = live();
     if (!items.length) { syncRailFade(); return; }
     const elTop = el.getBoundingClientRect().top;
-    const threshold = (nav?.offsetHeight || 0) + 28;
+    const threshold = stickyOffset(el) + 28;
     let k = 0;
     items.forEach((x, j) => {
       const rel = x.s.getBoundingClientRect().top - elTop;

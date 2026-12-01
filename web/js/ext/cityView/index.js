@@ -10,6 +10,7 @@ import { icon } from "../../ui/icon.js";
 import { esc } from "../../format.js";
 import { plural } from "../../i18n.js";
 import { powiatLabel } from "../../ui/infoPanel.js";
+import { attachSheet, resetSheet } from "../../ui/sheet.js";
 import { openCountyCard } from "../../app/share.js";
 
 const MODE = "city";
@@ -149,7 +150,7 @@ export async function install(app) {
     cv.pinned = -1;
     layer.focus(-1);
 
-    cv.dock = app.ui.dock("right", { width: dockWidth(), label: t("cv.dock.label", { name: powiatLabel(city) }) });
+    cv.dock = app.ui.dock("right", { width: dockWidth(), label: t("cv.dock.label", { name: powiatLabel(city) }), onClose: () => leave(true) });
     if (!same) {
       render(cv.dock, m, {
         onClose: () => leave(true),
@@ -169,7 +170,8 @@ export async function install(app) {
           app.requestDraw();
         },
       });
-      installSwipe(cv.dock);
+      attachSheet(cv.dock, { onClose: () => leave(true) });
+      resetSheet(cv.dock);
     }
     if (cv.section) {
       goToSection(cv.dock, cv.section);
@@ -262,36 +264,6 @@ export async function install(app) {
       b.setAttribute("aria-expanded", open ? "true" : "false");
       b.setAttribute("aria-label", t(open ? "cv.legend.hide" : "cv.legend.show"));
     }
-  }
-
-  function installSwipe(el) {
-    if (el._cvSwipe) return;
-    el._cvSwipe = true;
-    let st = null;
-    el.addEventListener("pointerdown", (e) => {
-      if (e.pointerType === "mouse" || !app.isMobile() || !el.classList.contains("cv-dock")) return;
-      const fromHead = e.target.closest(".cv-grip, .cv-head");
-      if ((!fromHead && el.scrollTop > 0) || e.target.closest("button, a, input, summary")) return;
-      st = { y: e.clientY, id: e.pointerId, dy: 0, head: !!fromHead };
-    });
-    el.addEventListener("pointermove", (e) => {
-      if (!st || e.pointerId !== st.id) return;
-      st.dy = Math.max(0, e.clientY - st.y);
-      if (st.dy > 6 && (st.head || el.scrollTop <= 0)) {
-        el.classList.add("cv-dragging");
-        el.style.transform = `translateY(${st.dy}px)`;
-      }
-    });
-    const end = (e) => {
-      if (!st || e.pointerId !== st.id) return;
-      const dy = st.dy;
-      st = null;
-      el.classList.remove("cv-dragging");
-      el.style.transform = "";
-      if (dy > 80 && app.mode === MODE) leave(true);
-    };
-    el.addEventListener("pointerup", end);
-    el.addEventListener("pointercancel", end);
   }
 
   function startAnim() {

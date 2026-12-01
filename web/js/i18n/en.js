@@ -80,6 +80,7 @@ export default {
   "panel.capital": "National capital",
   "panel.close": "Close (Esc)",
   "panel.closeLabel": "Close panel (Esc)",
+  "sheet.fullHeight": "Full-height panel",
   "panel.data": "Data",
   "panel.employed": "working residents",
   "panel.jobsTop": "Top industries: where residents work",

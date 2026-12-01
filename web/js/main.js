@@ -9,7 +9,7 @@ import { initBordersSwitch } from "./ui/borders.js";
 import { initLensDock, formatLensValue, lensName, lensValueAt, lensAreaCells } from "./ui/lenses.js";
 import { openCityPanel, closeCityPanel } from "./ui/cityPanel.js";
 import { openStatePanel } from "./ui/statePanel.js";
-import { installSheetSwipe, openCellPanel, powiatLabel, seatPop } from "./ui/infoPanel.js";
+import { openCellPanel, powiatLabel, seatPop } from "./ui/infoPanel.js";
 import { voivodeshipName } from "./ui/tx.js";
 import { initPedia, almanacPage } from "./ui/pedia.js";
 import { initYieldReports } from "./ui/yieldReport.js";
@@ -656,8 +656,6 @@ async function main() {
           : null);
     }
   }
-
-  installSheetSwipe(() => clearSelection());
 
   function stateFromHash(ref) {
     const t = String(ref ?? "").trim();

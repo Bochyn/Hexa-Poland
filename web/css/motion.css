@@ -57,13 +57,16 @@
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes fade-out { to { opacity: 0; } }
 
+.sheet-grip { --press: 1; }
+.sheet-grip:active:not(:disabled) { box-shadow: none; }
+
 @media (max-width: 700px) {
   #city-panel, .app-dock-left, .app-dock-right { --ex: 0px; --ey: 28px; --es: 1; transform-origin: 50% 100%; }
   #city-panel, .app-dock {
     transition: opacity var(--dur-mid) var(--ease-out), translate var(--dur-mid) var(--ease-out), scale var(--dur-mid) var(--ease-out),
       display var(--dur-mid) allow-discrete, transform var(--dur-mid) var(--ease-out);
   }
-  #city-panel.dragging-sheet, .app-dock.cv-dragging { transition: none; }
+  #city-panel.sheet-dragging, .app-dock.sheet-dragging { transition: none; }
 }
 
 @keyframes grow-x { from { scale: 0 1; } }

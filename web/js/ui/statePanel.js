@@ -1,4 +1,3 @@
-import { css } from "../color.js";
 import { esc } from "../format.js";
 import { t } from "../i18n.js";
 import { yieldGrid, amenities, industries, gdpRow, popLine, growthSpan, showPanel, cityRows, isTown } from "./infoPanel.js";
@@ -24,7 +23,6 @@ export function openStatePanel(idx, ctx) {
   const jobs = industries(st, nation, 8);
   showPanel({
     kind: "state",
-    stripe: css(w.stateColor[idx] || [190, 190, 190]),
     title: name,
     sub: `${esc(abbr)}${geo.fips ? ` · ${esc(t("panel.teryt", { code: geo.fips }))}` : ""}`,
     headExtra: hasEcon ? popLine(st, growthSpan(st, n)) : "",

@@ -470,17 +470,17 @@ button.cv-cmp-n:hover { color: var(--accent-strong); text-decoration-color: var(
 }
 
 @media (max-width: 700px) {
-  .app-dock.cv-dock { border-left: none; }
-  .cv-dock .cv-grip { display: block; position: sticky; top: 0; z-index: 4; height: 16px; margin-bottom: -16px; touch-action: none; }
-  .cv-dock .cv-grip::before { content: ""; position: absolute; left: 50%; top: 5px; width: 44px; height: 4px; margin-left: -22px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 65%, transparent); }
-  .cv-head { padding: 16px 14px 10px; touch-action: none; }
-  .cv-close-pin { top: 4px; padding-right: 10px; }
+  .app-dock.cv-dock { border-left: none; scroll-padding-top: 100px; }
+  .cv-dock .cv-grip { display: block; z-index: 6; height: 44px; margin: 0; }
+  .cv-dock .cv-grip::before { top: 20px; background: color-mix(in srgb, var(--accent) 65%, transparent); }
+  .cv-head { padding: 2px 14px 10px; touch-action: none; }
+  .cv-close-pin { top: 6px; margin-top: -38px; margin-bottom: 38px; z-index: 7; padding-right: 10px; }
   .cv-close { width: 32px; height: 32px; padding: 0; justify-content: center; }
   .cv-close-kbd { display: none; }
-  .cv-meta, .cv-name { padding-right: 42px; }
+  .cv-meta, .cv-name { padding-right: 0; }
   .cv-name { font-size: var(--t-xl); }
   .cv-sec { padding: 10px 14px 2px; }
-  .cv-tabs { padding: 5px 48px 5px 8px; }
+  .cv-tabs { top: 44px; z-index: 5; padding: 5px 8px; }
   .cv-tabs button span { font-size: 10px; }
   .cv-cmp-card { padding: 7px 7px; }
   .cv-cmp-r { grid-template-columns: minmax(0, 1.25fr) repeat(4, minmax(0, 1fr)); gap: 4px; padding: 5px 2px; font-size: 10.5px; }
