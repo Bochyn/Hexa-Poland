@@ -1,10 +1,10 @@
 import { motionMs } from "./palette.js";
 
-export const MAP_MAX_PIXELS = 11e6;
+export const VIEW_PIXEL_BUDGET = 11e6;
 
 export function mapPixelRatio(ratio, w, h) {
   const r = ratio || 1;
-  return Math.max(Math.min(1, r), Math.min(r, 2, Math.sqrt(MAP_MAX_PIXELS / (w * h))));
+  return Math.max(Math.min(1, r), Math.min(r, 2, Math.sqrt(VIEW_PIXEL_BUDGET / (w * h))));
 }
 
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
