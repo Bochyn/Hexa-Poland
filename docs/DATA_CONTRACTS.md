@@ -1839,6 +1839,10 @@ added after load are set from it, and ids whose extension has not loaded yet sta
 hash), e.g. an advisor's "show roads, rail and forts" button; false if no toggle has that id (yet).
 
 **URL.** Core keys: `lens`, `city` (city id), `state`, `at`, plus extension keys (`advisor`, `layers`, ...).
+* Three keys act once when an address is opened and are not kept in it: `card` (a powiat id; opens the powiat card),
+  `src` (the channel a link was shared through) and `almanac` (opens that page of the Almanac, as in
+  `#almanac=privacy`). The Almanac page ids are `map`, `division`, `Yields`, `lenses`, `terrain`, `resources`,
+  `Sources`, `accuracy` and `privacy`, matched without regard to case. The static pages link the privacy page this way.
 * `#state=` accepts the two-digit TERYT code of a voivodeship (`14`, `02`), its abbreviation (`MZ`, `mz`) or its Polish
   name (`mazowieckie`); a link keeps the form it was opened with.
 * `at=x,y,z`: `x`, `y` = the map-km point at the centre of the screen (rounded), and `z` = **log2(camera scale ÷

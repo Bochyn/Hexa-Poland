@@ -12,7 +12,7 @@ const MAX = 6;
 export function shouldShowFinder({ seen, hash }) {
   if (seen) return false;
   const p = new URLSearchParams(String(hash || "").replace(/^#/, ""));
-  return !(p.get("city") || p.get("card") || p.get("at") || p.get("state"));
+  return !(p.get("city") || p.get("card") || p.get("at") || p.get("state") || p.get("almanac"));
 }
 
 export function finderEntries(cities) {

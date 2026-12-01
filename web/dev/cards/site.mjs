@@ -1,4 +1,4 @@
-import { AUTHOR, REPO_URL } from "../../js/brand.js";
+import { AUTHOR, REPO_URL, STORY_URL } from "../../js/brand.js";
 
 export const escapeHtml = (s) =>
   String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -27,7 +27,9 @@ const safeUrl = (u) => (/^https?:\/\//i.test(String(u || "")) ? String(u) : "#")
 const safeRel = (p) => (/^[\w][\w./-]*$/.test(String(p || "")) && !String(p).includes("..") ? String(p) : null);
 const ld = (obj) => `<script type="application/ld+json">${JSON.stringify(obj).replace(/</g, "\\u003c")}</script>`;
 
-const PERSON = { "@type": "Person", name: AUTHOR.name, url: AUTHOR.url, jobTitle: `${AUTHOR.role} ${AUTHOR.studio}` };
+const PERSON = { "@type": "Person", "@id": `${AUTHOR.url}/#person`, name: AUTHOR.name, url: AUTHOR.url, jobTitle: `${AUTHOR.role} ${AUTHOR.studio}` };
+const website = (base, t) => ({ "@type": "WebSite", "@id": abs(base, "") + "#website", name: t.siteName, url: abs(base, "") });
+const appHref = (from, lang, hash = "") => rel(from, "") + (lang === "en" ? "?lang=en" : "") + hash;
 
 const icons = (from) => `<meta name="author" content="${e(AUTHOR.name)}">
 <meta name="theme-color" content="#20303C">
@@ -83,7 +85,7 @@ const header = ({ lang, from, t, switchHref }) => `<header class="hd"><div>
 const footer = ({ lang, from, t, switchHref }) => `<footer class="ft"><div class="wrap">
 <p>${e(t.author)} <a href="${e(AUTHOR.url)}" rel="noopener">${e(AUTHOR.name)}</a>${AUTHOR.profiles.map((p) => ` · <a href="${e(p.url)}" rel="noopener">${e(p.name)}</a>`).join("")}</p>
 <p>${e(t.license)}</p>
-<nav><a href="${e(rel(from, homePath(lang)))}">${e(t.home)}</a> <a href="${e(rel(from, indexPath(lang)))}">${e(t.index)}</a> <a href="${e(REPO_URL)}" rel="noopener">GitHub</a> <a href="${e(switchHref)}" hreflang="${otherLang(lang)}" lang="${otherLang(lang)}">${e(t.otherLang)}</a></nav>
+<nav><a href="${e(rel(from, homePath(lang)))}">${e(t.home)}</a> <a href="${e(rel(from, indexPath(lang)))}">${e(t.index)}</a> <a href="${e(appHref(from, lang, "#almanac=privacy"))}">${e(t.privacy)}</a> <a href="${e(REPO_URL)}" rel="noopener">GitHub</a> <a href="${e(switchHref)}" hreflang="${otherLang(lang)}" lang="${otherLang(lang)}">${e(t.otherLang)}</a></nav>
 </div></footer>`;
 
 const crumbs = (items) => `<nav class="crumbs" aria-label="breadcrumb"><ol>${items
@@ -153,13 +155,13 @@ export function countyHtml(model, { base, t, other }) {
   const vSlug = model.voivodeshipSlug;
   const imageUrl = abs(base, from + "card.jpg");
   const alt = `${t.cardAlt}: ${model.name}`;
-  const mapHref = rel(from, "") + (lang === "en" ? "?lang=en" : "") + (model.mapHash || "");
+  const mapHref = appHref(from, lang, model.mapHash || "");
   const trail = [[t.siteName, homePath(lang)], [t.index, idx], [model.voivodeship, `${idx}#${vSlug}`], [model.name, from]];
   const crumbItems = [[t.siteName, rel(from, homePath(lang))], [t.index, idxHref], [model.voivodeship, `${idxHref}#${vSlug}`], [model.name, ""]];
   const graph = [
     {
       "@type": "WebPage", "@id": abs(base, own) + "#page", url: abs(base, own), name: model.title, description: model.description, inLanguage: lang,
-      isPartOf: { "@type": "WebSite", name: t.siteName, url: abs(base, homePath(lang)) }, author: PERSON,
+      isPartOf: website(base, t), author: PERSON,
       primaryImageOfPage: { "@type": "ImageObject", url: imageUrl }, about: { "@id": abs(base, own) + "#area" },
       breadcrumb: { "@id": abs(base, own) + "#breadcrumb" },
     },
@@ -216,7 +218,7 @@ ${ld({
     "@context": "https://schema.org",
     "@graph": [
       { "@type": "CollectionPage", url: abs(base, from), name: t.indexTitle, description: t.indexDescription, inLanguage: lang,
-        isPartOf: { "@type": "WebSite", name: t.siteName, url: abs(base, homePath(lang)) }, author: PERSON },
+        isPartOf: website(base, t), author: PERSON },
       breadcrumbLd(base, trail),
     ],
   })}`;
@@ -242,8 +244,9 @@ export function homeHeadBlock({ lang, base, t, description }) {
 <meta property="og:url" content="${e(abs(base, own))}">
 ${imageTags(image.url, image.alt)}
 ${ld({
-    "@context": "https://schema.org", "@type": "WebSite", name: t.siteName, url: abs(base, own), inLanguage: lang, description,
+    "@context": "https://schema.org", ...website(base, t), inLanguage: lang, description,
     author: PERSON, publisher: PERSON,
+    ...(STORY_URL[lang] ? { subjectOf: { "@type": "CreativeWork", name: t.siteName, url: STORY_URL[lang] } } : {}),
   })}`;
 }
 
@@ -257,7 +260,7 @@ export function homeIndexHtml(src, { base = "", t, description }) {
 
 export function homeEnHtml({ base, t, description, pageTitle, voivodeships = [] }) {
   const from = "en/";
-  const app = rel(from, "") + "?lang=en";
+  const app = appHref(from, "en");
   const switchHref = rel(from, "");
   const idx = rel(from, indexPath("en"));
   const head = `<title>${e(pageTitle)}</title>

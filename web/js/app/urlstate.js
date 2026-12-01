@@ -1,6 +1,6 @@
 export function parseHash(hash) {
   const p = new URLSearchParams(String(hash || "").replace(/^#/, ""));
-  const out = { lens: p.get("lens") || null, city: p.get("city") || null, state: p.get("state") || null, card: p.get("card") || null, src: p.get("src") || null, at: null };
+  const out = { lens: p.get("lens") || null, city: p.get("city") || null, state: p.get("state") || null, card: p.get("card") || null, src: p.get("src") || null, almanac: p.get("almanac") || null, at: null };
   const at = (p.get("at") || "").split(",").map(Number);
   if (at.length === 3 && at.every(Number.isFinite)) out.at = at;
   return out;

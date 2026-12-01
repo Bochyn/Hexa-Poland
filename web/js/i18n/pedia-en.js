@@ -10,6 +10,7 @@ export default {
 
   "pedia.map.title": "About the map",
   "pedia.map.lead": "An atlas of Poland drawn like a turn-based strategy game. Nothing is invented: every tile, city and number comes from public data, listed under Sources.",
+  "pedia.map.story": "How this map was built",
   "pedia.map.grid.h": "The hex grid",
   "pedia.map.grid.p": "The country is projected with an Albers conic equal-area projection (standard parallels {lat1}° and {lat2}° N, origin {lat0}° N, {lon0}° E) and cut into a {cols}×{rows} grid of hexes. A hex has a radius of {radius} km: {across} km from flat to flat, and {area} km². The grid has {total} cells; {land} of them are Polish land.",
   "pedia.map.owner.h": "Who owns a hex",

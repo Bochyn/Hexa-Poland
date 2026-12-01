@@ -29,6 +29,7 @@ const out = {
     at: shouldShowFinder({ seen: false, hash: "#at=500,400,1" }),
     lensOnly: shouldShowFinder({ seen: false, hash: "#lens=forest" }),
     srcOnly: shouldShowFinder({ seen: false, hash: "#src=x" }),
+    almanac: shouldShowFinder({ seen: false, hash: "#almanac=privacy" }),
   },
 };
 console.log(JSON.stringify(out));
@@ -72,6 +73,7 @@ class WebFinderTests(unittest.TestCase):
         self.assertFalse(f["at"])
         self.assertTrue(f["lensOnly"])
         self.assertTrue(f["srcOnly"])
+        self.assertFalse(f["almanac"])
 
 
 if __name__ == "__main__":

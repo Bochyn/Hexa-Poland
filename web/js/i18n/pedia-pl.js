@@ -10,6 +10,7 @@ export default {
 
   "pedia.map.title": "O mapie",
   "pedia.map.lead": "Atlas Polski w stylu turowej gry strategicznej. Nic tu nie jest wymyślone: każde pole, miasto i liczba pochodzi z danych publicznych, wymienionych w zakładce Źródła.",
+  "pedia.map.story": "Jak powstała ta mapa",
   "pedia.map.grid.h": "Siatka heksów",
   "pedia.map.grid.p": "Kraj jest rzutowany odwzorowaniem Albersa (stożkowym, równopowierzchniowym; równoleżniki odniesienia {lat1}° i {lat2}° N, początek układu {lat0}° N, {lon0}° E) i pocięty na siatkę {cols}×{rows} heksów. Heks ma promień {radius} km, czyli {across} km od boku do boku i {area} km². Siatka liczy {total} pól; {land} z nich to ląd Polski.",
   "pedia.map.owner.h": "Do kogo należy pole",

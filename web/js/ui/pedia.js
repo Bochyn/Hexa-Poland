@@ -11,6 +11,7 @@ import { parseHex, luminance } from "../color.js";
 import { lensRamp } from "../palette.js";
 import { icon, glyph } from "./icon.js";
 import { emitAction } from "../app/actions.js";
+import { STORY_URL } from "../brand.js";
 import { RANK_INDICATORS, RANK_MAX_PLACE, RANK_LINES } from "../app/share.js";
 
 registerDict("pl", PL);
@@ -24,6 +25,7 @@ const rankRule = (n) => (RANK_RULE_KEY in (lang() === "pl" ? SHARE_PL : SHARE_EN
 const isHttps = (u) => typeof u === "string" && u.startsWith("https://");
 const ALIAS = { "About this map": "map", States: "division", Lenses: "lenses", Terrain: "terrain", Resources: "resources" };
 export const resolvePage = (name) => (PAGE_IDS.includes(name) ? name : ALIAS[name] || "map");
+export const almanacPage = (name) => PAGE_IDS.find((id) => id.toLowerCase() === String(name ?? "").toLowerCase()) || null;
 
 const COVER_ICON = { forest_deciduous: "l-forest", forest_evergreen: "l-forest", forest_mixed: "l-forest", cropland: "l-farmland", pasture: "l-farmland", urban: "l-developed" };
 const PAGE_ICON = { map: ["pedia", "📖"], division: ["layers", "▤"], Yields: ["y-production", "⚙️"], lenses: ["layers", "▤"], terrain: ["terrain", "🗺️"], resources: ["resources", "⛏️"], Sources: ["pedia", "📖"], accuracy: ["pedia", "📖"], privacy: ["help", "🔒"] };
@@ -65,9 +67,11 @@ export function buildPages(data) {
     const land = w.owner.filter((o) => o >= 0).length;
     const foreign = w.owner.reduce((n, o, i) => n + (o < 0 && w.water?.[i] === 0 ? 1 : 0), 0);
     const spits = w.spits?.length || 0;
+    const story = STORY_URL[lang()] || STORY_URL.en;
     return `
       ${h2("map", "pedia.map.title")}
       ${p("pedia.map.lead")}
+      ${story ? `<p>${sourceLink({ homepage: story }, t("pedia.map.story"))}</p>` : ""}
       ${h4("pedia.map.grid.h")}
       ${p("pedia.map.grid.p", {
         lat1: nf(pr.lat1), lat2: nf(pr.lat2), lat0: nf(pr.lat0), lon0: nf(pr.lon0), cols: g.cols, rows: g.rows,

@@ -77,6 +77,7 @@ out.hash.none = parseHash("#city=1").card;
 const ps = parseHash("#card=1465&src=share");
 out.hash.src = { card: ps.card, src: ps.src };
 out.hash.srcFormatted = formatHash(ps);
+out.hash.almanac = [parseHash("#almanac=privacy").almanac, parseHash("#city=1").almanac, formatHash(parseHash("#almanac=privacy&lens=forest"))];
 const sizes = { 0.86: 400000, 0.8: 330000, 0.74: 270000, 0.68: 240000, 0.62: 200000, 0.5: 150000 };
 const calls = [];
 const enc = async (q) => { calls.push(q); return { size: sizes[q.toFixed(2).replace(/0$/, "")] ?? Math.round(q * 460000) }; };
@@ -319,6 +320,9 @@ class WebShareTests(unittest.TestCase):
         self.assertEqual(h["src"], {"card": "1465", "src": "share"})
         self.assertEqual(h["srcFormatted"], "#card=1465")
         self.assertIsNone(h["none"])
+
+    def test_hash_reads_the_almanac_page_and_never_writes_it(self):
+        self.assertEqual(self.o["hash"]["almanac"], ["privacy", None, "#lens=forest"])
 
 
 if __name__ == "__main__":

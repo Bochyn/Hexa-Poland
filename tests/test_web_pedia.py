@@ -26,7 +26,7 @@ import { readFileSync } from "node:fs";
 import { setLang } from "./web/js/i18n.js";
 import PL from "./web/js/i18n/pedia-pl.js";
 import EN from "./web/js/i18n/pedia-en.js";
-const { buildPages, PAGE_IDS, resolvePage } = await import("./web/js/ui/pedia.js");
+const { buildPages, PAGE_IDS, resolvePage, almanacPage } = await import("./web/js/ui/pedia.js");
 const rd = (f) => JSON.parse(readFileSync("./web/data/" + f + ".json", "utf8"));
 const world = rd("world");
 const data = {
@@ -34,6 +34,7 @@ const data = {
   cities: rd("cities"), metros: rd("metros"), infrastructure: rd("infrastructure"), accuracy: rd("accuracy"), site: null,
 };
 const out = { dpl: PL, den: EN, ids: PAGE_IDS, alias: ["About this map", "Yields", "Sources", "nope"].map(resolvePage), pages: { pl: {}, en: {} }, bare: {} };
+out.almanac = ["privacy", "sources", "Sources", "YIELDS", "nope", "", null, undefined].map(almanacPage);
 for (const l of ["pl", "en"]) {
   setLang(l);
   const pages = buildPages(data);
@@ -273,6 +274,20 @@ class WebPediaTests(unittest.TestCase):
         for s in sources:
             self.assertIn(s["title"].replace("&", "&amp;"), pl.replace("&#39;", "'"), s["id"])
         self.assertIn("clc.gios.gov.pl", pl)
+
+    def test_map_page_links_the_story_of_the_build(self):
+        for lg in ("pl", "en"):
+            label = self.o["d" + lg]["pedia.map.story"]
+            self.assertIn(f'<a class="src-link" href="https://mateuszbochynski.com/{lg}/builds/hexa-poland" target="_blank" rel="noopener">{label}</a>',
+                          self.o["pages"][lg]["map"])
+
+    def test_an_address_names_an_almanac_page_without_regard_to_case(self):
+        self.assertEqual(self.o["almanac"], ["privacy", "Sources", "Sources", "Yields", None, None, None, None])
+
+    def test_the_map_opens_the_named_page_and_drops_the_key_from_the_address(self):
+        main = (ROOT / "web/js/main.js").read_text(encoding="utf-8")
+        self.assertRegex(main, r'import \{[^}]*\balmanacPage\b[^}]*\} from "\./ui/pedia\.js";')
+        self.assertIn("      const page = almanacPage(p.almanac);\n      if (page) {\n        pedia.open(page);\n        url.soon();\n      }\n", main)
 
     def test_privacy_page_says_nothing_is_sent_without_site_json(self):
         self.assertEqual(self.o["ids"][-1], "privacy")

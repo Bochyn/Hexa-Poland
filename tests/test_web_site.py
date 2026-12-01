@@ -15,8 +15,8 @@ import { readFileSync } from "node:fs";
 import * as S from "./web/dev/cards/site.mjs";
 export const base = "https://przyklad.example/atlas/";
 export const T = {
-  pl: { siteName: "Hexa Poland", tagline: "Dane publiczne o Polsce na jednej mapie", home: "Strona główna", index: "Powiaty", indexTitle: "Wszystkie powiaty Polski", indexDescription: "380 powiatów pogrupowanych według województw.", indexLead: "Wybierz powiat, żeby zobaczyć jego dane z rejestrów publicznych.", openMap: "Otwórz na mapie", facts: "Dane", rank: "Miejsce w Polsce", budget: "Budżet", companies: "Firmy", neighbours: "Sąsiedzi", sources: "Źródła", voivodeship: "Województwo", seat: "Siedziba", largest: "Największe miasto", gmina: "Największa gmina", cityRights: "miasto na prawach powiatu", otherLang: "English", author: "Autor:", license: "Dane: licencje źródeł. Kod: MIT.", cardAlt: "Karta powiatu", estimated: "Wartość szacunkowa", year: "Rok", share: "Udział", perResident: "na mieszkańca", citRules: "Zasady listy", indexSources: "Źródła danych" },
-  en: { siteName: "Hexa Poland", tagline: "Poland's public data on one map", home: "Home", index: "Counties", indexTitle: "All counties of Poland", indexDescription: "380 counties grouped by voivodeship.", indexLead: "Pick a county to see its data from public registers.", openMap: "Open on the map", facts: "Facts", rank: "Rank in Poland", budget: "Budget", companies: "Companies", neighbours: "Neighbours", sources: "Sources", voivodeship: "Voivodeship", seat: "Seat", largest: "Largest town", gmina: "Largest gmina", cityRights: "city with county rights", otherLang: "Polski", author: "By", license: "Data: source licences. Code: MIT.", cardAlt: "County card", estimated: "Estimate", year: "Year", share: "Share", perResident: "per resident", citRules: "How the list is made", indexSources: "Data sources" },
+  pl: { siteName: "Hexa Poland", tagline: "Dane publiczne o Polsce na jednej mapie", home: "Strona główna", privacy: "Prywatność", index: "Powiaty", indexTitle: "Wszystkie powiaty Polski", indexDescription: "380 powiatów pogrupowanych według województw.", indexLead: "Wybierz powiat, żeby zobaczyć jego dane z rejestrów publicznych.", openMap: "Otwórz na mapie", facts: "Dane", rank: "Miejsce w Polsce", budget: "Budżet", companies: "Firmy", neighbours: "Sąsiedzi", sources: "Źródła", voivodeship: "Województwo", seat: "Siedziba", largest: "Największe miasto", gmina: "Największa gmina", cityRights: "miasto na prawach powiatu", otherLang: "English", author: "Autor:", license: "Dane: licencje źródeł. Kod: MIT.", cardAlt: "Karta powiatu", estimated: "Wartość szacunkowa", year: "Rok", share: "Udział", perResident: "na mieszkańca", citRules: "Zasady listy", indexSources: "Źródła danych" },
+  en: { siteName: "Hexa Poland", tagline: "Poland's public data on one map", home: "Home", privacy: "Privacy", index: "Counties", indexTitle: "All counties of Poland", indexDescription: "380 counties grouped by voivodeship.", indexLead: "Pick a county to see its data from public registers.", openMap: "Open on the map", facts: "Facts", rank: "Rank in Poland", budget: "Budget", companies: "Companies", neighbours: "Neighbours", sources: "Sources", voivodeship: "Voivodeship", seat: "Seat", largest: "Largest town", gmina: "Largest gmina", cityRights: "city with county rights", otherLang: "Polski", author: "By", license: "Data: source licences. Code: MIT.", cardAlt: "County card", estimated: "Estimate", year: "Year", share: "Share", perResident: "per resident", citRules: "How the list is made", indexSources: "Data sources" },
 };
 const mk = (lang, o) => ({
   id: "2261", lang, slug: "gdansk", name: "Gdańsk", official: "Miasto Gdańsk", kind: "rights", seat: "Gdańsk",
@@ -224,6 +224,28 @@ class WebSiteTests(unittest.TestCase):
         self.assertNotIn("Siedziba", self.o["plRing"])
         self.assertIn("Largest gmina: Suwałki", self.o["enNoTown"])
         self.assertNotIn("Seat", self.o["enNoTown"])
+
+    def test_footer_links_the_privacy_page_of_the_map(self):
+        for k, link in {"plFull": '<a href="../../#almanac=privacy">Prywatność</a>',
+                        "enFull": '<a href="../../../?lang=en#almanac=privacy">Privacy</a>',
+                        "idxPl": '<a href="../#almanac=privacy">Prywatność</a>',
+                        "idxEn": '<a href="../../?lang=en#almanac=privacy">Privacy</a>',
+                        "homeEn": '<a href="../?lang=en#almanac=privacy">Privacy</a>'}.items():
+            html = self.o[k]
+            self.assertIn(link, html[html.index('<footer class="ft">'):], k)
+
+    def test_structured_data_shares_identifiers_with_the_author_site(self):
+        site_id, person_id = BASE + "#website", "https://mateuszbochynski.com/#person"
+        for k, lang in (("home", "pl"), ("homeEn", "en")):
+            node = json.loads("".join(parse(self.o[k]).ld))
+            self.assertEqual((node["@id"], node["url"]), (site_id, BASE), k)
+            self.assertEqual((node["author"]["@id"], node["publisher"]["@id"]), (person_id, person_id), k)
+            self.assertEqual(node["subjectOf"], {"@type": "CreativeWork", "name": "Hexa Poland",
+                                                 "url": f"https://mateuszbochynski.com/{lang}/builds/hexa-poland"}, k)
+        for k in ("plFull", "enFull", "idxPl", "idxEn"):
+            page = json.loads("".join(parse(self.o[k]).ld))["@graph"][0]
+            self.assertEqual((page["isPartOf"]["@id"], page["isPartOf"]["url"]), (site_id, BASE), k)
+            self.assertEqual(page["author"]["@id"], person_id, k)
 
     def test_escaping(self):
         for k in ("plMin", "enMin"):
