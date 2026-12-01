@@ -124,8 +124,8 @@ Ideas, corrections and new data are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) 
   licence and the level it describes (gmina, powiat, voivodeship or a point).
 - **A wrong number, a bug or a broken link**: open the "Report a problem" form with the place and what you expected.
 - **An idea**: a new lens, a view, a comparison. Open the "Share an idea" form.
-- **Code**: say in an issue what you would like to build. Pull requests are open to collaborators, and the
-  maintainer invites people whose proposal fits. Every pull request is reviewed by the maintainer; nothing is merged
+- **Code**: fork the repository and open a pull request against `dev`. For anything larger than a small fix, say in
+  an issue first what you would like to build. Every pull request is reviewed by the maintainer; nothing is merged
   or published automatically.
 
 Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). Security reports go through

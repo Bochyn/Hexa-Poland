@@ -10,7 +10,7 @@ it grows with every dataset, correction and idea that people bring. You do not n
 | A public dataset the map should hold | Open [Propose a dataset](https://github.com/Bochyn/Hexa-Poland/issues/new?template=dataset.yml) |
 | A number, name or link that looks wrong | Open [Report a problem](https://github.com/Bochyn/Hexa-Poland/issues/new?template=problem.yml) |
 | An idea: a lens, a view, a comparison | Open [Share an idea](https://github.com/Bochyn/Hexa-Poland/issues/new?template=idea.yml) |
-| A fix or a feature in code | Say so in an issue first, then open a pull request against `dev` (see below) |
+| A fix or a feature in code | Open a pull request against `dev`; for a larger change, say so in an issue first (see below) |
 
 A good dataset proposal names the publisher, links to the file (not only to a web page), states the licence or terms of
 use, and says what one row describes: a gmina, a powiat, a voivodeship or a point on the map. The map shows only what a
@@ -23,9 +23,10 @@ takes it from there.
 
 For code, the path is short and deliberate:
 
-1. Open an issue and say what you would like to build. Pull requests are open to collaborators, so the maintainer
-   first agrees on the change with you and then adds you to the repository.
-2. Create a branch from `dev` and make the change, with a test for any logic that is not trivial.
+1. Fork the repository and untick "Copy the `main` branch only", so that your fork has `dev`. For anything larger
+   than a small fix, open an issue first and say what you would like to build, so the maintainer can agree on the
+   change with you before you write it.
+2. Create a branch from `dev` in your fork and make the change, with a test for any logic that is not trivial.
 3. Run the checks listed under "Before you open a pull request".
 4. Open a pull request and set its base branch to `dev` (GitHub offers `main` first). Say what changed and why.
 
