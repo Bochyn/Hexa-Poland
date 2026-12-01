@@ -14,7 +14,7 @@ import * as mod from "./web/js/ui/companies.js";
 import PL from "./web/js/i18n/companies-pl.js";
 import EN from "./web/js/i18n/companies-en.js";
 
-const { sectionCompanies, sectionCompaniesHtml, companiesNoteHtml, companiesMethodHtml, noCompanies, sizeClassesHtml } = mod;
+const { sectionCompanies, sectionCompaniesHtml, companiesNoteHtml, companiesMethodHtml, noCompanies, sizeClassesHtml, showMoreCompanies } = mod;
 
 const file = {
   version: 1,
@@ -39,7 +39,7 @@ const file = {
     "1465": {
       sections: {
         "C": {
-          n: 5,
+          n: 4,
           top: [
             { nip: "1111111111", name: "ALFA PRODUKCJA SPÓŁKA AKCYJNA", pkd: "26.30.Z", revenue: 1200000000, tax_due: 50000000 },
             { nip: "2222222222", name: "BETA SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ", pkd: "25.11.Z", revenue: 450000000, tax_due: 0 },
@@ -134,6 +134,15 @@ out.evilSizes = sizeClassesHtml(evil, "1465", evilSources);
 out.nullNote = companiesNoteHtml(null, sources);
 out.nullSizes = sizeClassesHtml(null, "1465", sources);
 
+setLang("en");
+const fakeSec = (count) => {
+  const rows = Array.from({ length: count }, () => ({ hidden: true }));
+  const btn = { textContent: "", removed: false, remove() { this.removed = true; } };
+  return { rows, btn, querySelectorAll: () => rows.filter((r) => r.hidden), querySelector: () => (btn.removed ? null : btn) };
+};
+const sec = fakeSec(45);
+out.more = [showMoreCompanies(sec), sec.rows.filter((r) => !r.hidden).length, sec.btn.textContent];
+out.more.push(showMoreCompanies(sec), showMoreCompanies(sec), sec.btn.removed, sec.rows.every((r) => !r.hidden));
 console.log(JSON.stringify(out));
 """
 
@@ -153,20 +162,22 @@ class WebCompaniesTest(unittest.TestCase):
             self.assertIn(fn, self.o["exports"])
 
     def test_lookup_returns_null_when_missing(self):
-        self.assertEqual(self.o["lookupHit"]["n"], 5)
+        self.assertEqual(self.o["lookupHit"]["n"], 4)
         self.assertEqual(self.o["lookupEmpty"], [None, None, None, None])
         self.assertEqual(self.o["plEmpty"], "")
         self.assertEqual(self.o["nullNote"], "")
 
     def test_polish_and_english_rendering(self):
         pl = self.o["plMany"]
-        self.assertIn("<details", pl)
-        self.assertIn("Największe firmy z siedzibą tutaj (5)", pl)
+        self.assertIn('<details class="co-sec" open>', pl)
+        self.assertIn("Największe firmy z siedzibą tutaj (4)", pl)
         self.assertIn("ALFA PRODUKCJA S.A.", pl)
         self.assertIn("BETA sp. z o.o.", pl)
         self.assertIn("GAMMA sp.k.", pl)
-        self.assertNotIn("DELTA S.A.", pl)
-        self.assertIn("+ 2 więcej", pl)
+        self.assertEqual(pl.count('<li class="co-row'), 4)
+        self.assertEqual(pl.count(" hidden title="), 1)
+        self.assertIn('hidden title="DELTA S.A. (PKD 10.11.Z)"', pl)
+        self.assertIn('data-co-more>Pokaż więcej (jeszcze 1)</button>', pl)
         self.assertIn("1,2 mld zł", pl)
         self.assertIn(">–<", pl)
         self.assertNotIn("0 zł", pl)
@@ -177,18 +188,22 @@ class WebCompaniesTest(unittest.TestCase):
         self.assertNotIn("style=", pl)
 
         en = self.o["enMany"]
-        self.assertIn("Largest companies seated here (5)", en)
-        self.assertIn("+ 2 more", en)
+        self.assertIn("Largest companies seated here (4)", en)
+        self.assertIn("Show more (1 left)", en)
         self.assertIn("PLN 1.2bn", en)
         self.assertIn("Logos are trademarks.", en)
 
         self.assertIn("Największa firma z siedzibą tutaj", self.o["plOne"])
         self.assertNotIn("więcej", self.o["plOne"])
+        self.assertNotIn("data-co-more", self.o["plOne"])
         self.assertIn("Largest company seated here", self.o["enOne"])
         self.assertNotIn("more", self.o["enOne"])
 
         self.assertNotIn("co-logo-box", self.o["plNoLogos"])
         self.assertNotIn("co-notice", self.o["plNoLogos"])
+
+    def test_show_more_reveals_twenty_at_a_time_then_drops_the_button(self):
+        self.assertEqual(self.o["more"], [25, 20, "Show more (25 left)", 5, 0, True, True])
 
     def test_note_with_source_links(self):
         pl = self.o["plNote"]
