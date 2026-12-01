@@ -434,7 +434,7 @@ button.chip:hover { background: var(--chip-hover); }
   display: flex; justify-content: flex-end; padding-right: 10px; pointer-events: none;
 }
 .cp-close {
-  pointer-events: auto; position: static; width: 28px; height: 28px;
+  pointer-events: auto; position: relative; width: 28px; height: 28px;
   background: var(--lens); border-color: var(--line-strong); color: var(--navy);
   box-shadow: 0 3px 10px -4px rgb(10 10 10 / .28); transition: var(--tr-ui);
 }
@@ -761,24 +761,39 @@ body.panel-open #lens-area { right: calc(394px + var(--sa-r) + var(--dock-right,
     cursor: pointer; color: var(--accent-strong); border-radius: 50%;
   }
   body.minimap-on .minimap-toggle { bottom: auto; top: calc(var(--topbar-h) + 4px); }
-  body.panel-open .minimap-toggle, body.panel-open #minimap-wrap { display: none; }
+  body.panel-open .minimap-toggle, body.panel-open #minimap-wrap, body.dock-open .minimap-toggle, body.dock-open #minimap-wrap { display: none; }
 
   #city-panel {
     top: auto; left: var(--edge-l); right: var(--edge-r); bottom: calc(var(--legal-h) + 6px); width: auto; height: 55vh; height: 55dvh; z-index: 25;
-    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+    overflow-x: hidden; padding-bottom: calc(12px + env(safe-area-inset-bottom));
   }
   .app-dock {
     top: auto; left: var(--edge-l); right: var(--edge-r); bottom: calc(var(--legal-h) + 6px); width: auto; max-width: none; height: 55vh; height: 55dvh; z-index: 24;
-    padding-bottom: env(safe-area-inset-bottom);
+    overflow-x: hidden; padding-bottom: env(safe-area-inset-bottom);
   }
-  .sheet-grip { display: block; position: sticky; top: 0; z-index: 2; height: 18px; margin-bottom: -18px; touch-action: none; }
-  .sheet-grip::before { content: ""; position: absolute; left: 50%; top: 6px; width: 44px; height: 4px; margin-left: -22px; border-radius: 2px; background: var(--line-strong); }
-  .cp-head { padding-top: 18px; touch-action: none; }
-  .cp-close-pin { top: 12px; }
+  #city-panel.sheet-full, .app-dock.sheet-full { top: calc(var(--topbar-h) + 6px); height: auto; }
+  body.sheet-full :is(.cv-maplegend, .lens-strip, .lens-readout) { opacity: 0; pointer-events: none; }
+  .sheet-grip {
+    display: block; position: sticky; top: 0; z-index: 4; width: 100%; height: 44px; margin: 0; padding: 0;
+    border: 0; border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+    background: var(--glass-fill-strong); cursor: pointer; touch-action: none;
+  }
+  .sheet-grip::before { content: ""; position: absolute; left: 50%; top: 20px; width: 44px; height: 4px; margin-left: -22px; border-radius: 2px; background: var(--line-strong); }
+  .sheet-grip:focus-visible { outline: none; box-shadow: none; }
+  .sheet-grip:focus-visible::before { outline: 2px solid var(--focus); outline-offset: 4px; box-shadow: 0 0 0 2px var(--focus-halo); }
+  .app-dock.adv-dock .adv-grip { position: relative; top: auto; z-index: 4; height: 44px; margin: 0; }
+  .app-dock.adv-dock .adv-grip::before { top: 20px; }
+  .app-dock.adv-dock .adv-head { top: 0; padding-right: 10px; border-radius: 0; touch-action: none; }
+  .cp-head { padding-top: 2px; touch-action: none; }
+  .cp-head .stripe { border-radius: 3px 0 0 0; }
+  .cp-close-pin { top: 6px; margin-top: -38px; margin-bottom: 38px; z-index: 6; }
   .cp-close { width: 32px; height: 32px; }
   .cc-close kbd { display: none; }
-  .cp-name { font-size: var(--t-xl); }
+  .cp-name { font-size: var(--t-xl); padding-right: 0; }
+  .yield-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+  .yield-tile { min-width: 0; }
   .yield-tile .val { font-size: var(--t-s); }
+  .yield-tile .lbl { font-size: 10px; letter-spacing: .02em; overflow: hidden; text-overflow: ellipsis; }
 
   .modal-card { grid-template-columns: 1fr; grid-template-rows: auto 1fr; width: 100vw; height: 100%; height: 100dvh; border-radius: 0; padding: var(--sa-t) var(--sa-r) var(--sa-b) var(--sa-l); }
   #pedia-nav { display: flex; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--line); margin-right: 48px; padding: 8px 0; }

@@ -1,6 +1,7 @@
 import { parseHash, formatHash } from "./urlstate.js";
 import { icon } from "../ui/icon.js";
 import { afterLeave } from "../ui/motion.js";
+import { attachSheet, resetSheet } from "../ui/sheet.js";
 import { hasIcon } from "../icons.js";
 import { esc } from "../format.js";
 import { t } from "../i18n.js";
@@ -227,6 +228,7 @@ export function createModes(app) {
 
 export function createUi(app, { toast, onLayout }) {
   const docks = { left: null, right: null };
+  const dockClose = { left: null, right: null };
   const widths = { left: 0, right: 0 };
   const isPhone = () => matchMedia("(max-width: 700px)").matches;
 
@@ -251,9 +253,10 @@ export function createUi(app, { toast, onLayout }) {
   }
   const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => layout()) : null;
 
-  function dock(side = "left", { width = 380, label = "" } = {}) {
+  function dock(side = "left", { width = 380, label = "", onClose = null } = {}) {
     if (side !== "left" && side !== "right") throw new Error('dock side must be "left" or "right"');
     let el = docks[side];
+    const wasHidden = !el || el.hidden;
     if (!el) {
       el = document.createElement("aside");
       el.className = `panel app-dock app-dock-${side}`;
@@ -261,11 +264,16 @@ export function createUi(app, { toast, onLayout }) {
       el.setAttribute("role", "region");
       document.body.appendChild(el);
       docks[side] = el;
+      attachSheet(el, {
+        onClose: () => (dockClose[side] ? dockClose[side]() : (app.mode ? app.setMode(null) : undock(side))),
+      });
       ro?.observe(el);
     }
+    dockClose[side] = onClose;
     if (label) el.setAttribute("aria-label", label);
     el.style.setProperty("--dock-w", `${Math.max(200, Math.round(width))}px`);
     el.hidden = false;
+    if (wasHidden) resetSheet(el);
     layout();
     return el;
   }
@@ -274,6 +282,8 @@ export function createUi(app, { toast, onLayout }) {
     const el = docks[side];
     if (!el || el.hidden) return;
     el.hidden = true;
+    dockClose[side] = null;
+    resetSheet(el);
     afterLeave(el, () => { el.innerHTML = ""; });
     layout();
   }

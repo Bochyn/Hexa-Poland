@@ -5,6 +5,7 @@ import { seatKind, shownPopulation } from "../country.js";
 import "../ext/cityView/texts.js";
 import { icon, glyph } from "./icon.js";
 import { afterLeave, growOnce, rememberFocus } from "./motion.js";
+import { attachSheet, resetSheet, sheetGripHtml } from "./sheet.js";
 import { dataText, industryName, isPln, levelName, powiatName, signedPct, tOr, voivodeshipName, yieldDesc, yieldName, zl } from "./tx.js";
 
 export const DISTRICT_ICON = {
@@ -207,7 +208,7 @@ export function showPanel(spec) {
   const kindLabel = spec.kindLabel ?? t(`panel.kind.${spec.kind}`);
   panel.setAttribute("aria-label", `${kindLabel}: ${spec.title}`);
   panel.innerHTML = `
-    <div class="sheet-grip" aria-hidden="true"></div>
+    ${sheetGripHtml()}
     <div class="cp-close-pin">
       <button type="button" class="icon-btn cp-close" aria-label="${esc(t("panel.closeLabel"))}" title="${esc(t("panel.close"))}">${icon("close", "✕", { size: 13 })}</button>
     </div>
@@ -224,8 +225,9 @@ export function showPanel(spec) {
   panel.hidden = false;
   growOnce(panel);
   panel.scrollTop = 0;
-  panel.classList.remove("dragging-sheet");
-  panel.style.transform = "";
+  currentOnClose = spec.onClose || hidePanel;
+  attachSheet(panel, { onClose: () => currentOnClose?.() });
+  resetSheet(panel);
   document.body.classList.add("panel-open");
   panel.querySelector(".cp-close").onclick = spec.onClose;
   panel.querySelector("[data-pedia]").onclick = (e) => {
@@ -236,43 +238,16 @@ export function showPanel(spec) {
 }
 
 let giveFocusBack = null;
+let currentOnClose = null;
 
 export function hidePanel() {
   const panel = panelEl();
   const wasOpen = !panel.hidden;
   panel.hidden = true;
+  resetSheet(panel);
   if (wasOpen && panel.contains(document.activeElement)) giveFocusBack?.();
   giveFocusBack = null;
+  currentOnClose = null;
   afterLeave(panel, () => { panel.innerHTML = ""; delete panel.dataset.kind; });
   document.body.classList.remove("panel-open");
-}
-
-export function installSheetSwipe(onClose) {
-  const panel = panelEl();
-  let start = null;
-  panel.addEventListener("pointerdown", (e) => {
-    if (e.pointerType === "mouse" || !matchMedia("(max-width: 700px)").matches) return;
-    const fromHead = e.target.closest(".sheet-grip, .cp-head");
-    if (!fromHead && panel.scrollTop > 0) return;
-    if (e.target.closest("button, a, input")) return;
-    start = { y: e.clientY, id: e.pointerId, dy: 0, head: !!fromHead };
-  });
-  panel.addEventListener("pointermove", (e) => {
-    if (!start || e.pointerId !== start.id) return;
-    start.dy = Math.max(0, e.clientY - start.y);
-    if (start.dy > 6 && (start.head || panel.scrollTop <= 0)) {
-      panel.classList.add("dragging-sheet");
-      panel.style.transform = `translateY(${start.dy}px)`;
-    }
-  });
-  const end = (e) => {
-    if (!start || e.pointerId !== start.id) return;
-    const dy = start.dy;
-    start = null;
-    panel.classList.remove("dragging-sheet");
-    panel.style.transform = "";
-    if (dy > 80) onClose();
-  };
-  panel.addEventListener("pointerup", end);
-  panel.addEventListener("pointercancel", end);
 }

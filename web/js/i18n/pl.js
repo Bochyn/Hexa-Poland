@@ -80,6 +80,8 @@ export default {
   "panel.capital": "Stolica państwa",
   "panel.close": "Zamknij (Esc)",
   "panel.closeLabel": "Zamknij panel (Esc)",
+  "sheet.expand": "Rozwiń panel na cały ekran",
+  "sheet.collapse": "Zmniejsz panel do połowy ekranu",
   "panel.data": "Dane",
   "panel.employed": "pracujących",
   "panel.jobsTop": "Główne branże: gdzie pracują mieszkańcy",
