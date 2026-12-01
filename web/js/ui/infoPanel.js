@@ -208,7 +208,7 @@ export function showPanel(spec) {
   const kindLabel = spec.kindLabel ?? t(`panel.kind.${spec.kind}`);
   panel.setAttribute("aria-label", `${kindLabel}: ${spec.title}`);
   panel.innerHTML = `
-    ${sheetGripHtml()}
+    ${sheetGripHtml("", panel.id)}
     <div class="cp-close-pin">
       <button type="button" class="icon-btn cp-close" aria-label="${esc(t("panel.closeLabel"))}" title="${esc(t("panel.close"))}">${icon("close", "✕", { size: 13 })}</button>
     </div>

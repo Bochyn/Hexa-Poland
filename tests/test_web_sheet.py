@@ -37,16 +37,26 @@ console.log(JSON.stringify({
 CONTROLLER_SCRIPT = """
 import { setLang } from "./web/js/i18n.js";
 import { attachSheet, resetSheet } from "./web/js/ui/sheet.js";
+import { createUi } from "./web/js/app/api.js";
 
 let mobile = true;
 let reduced = true;
+let durToken = "0ms";
+let computedMatrix = "none";
 const mqListeners = [];
+const moCallbacks = [];
 globalThis.matchMedia = (q) => ({
   get matches() { return q.includes("700px") ? mobile : q.includes("reduce") ? reduced : false; },
   addEventListener: (_t, fn) => mqListeners.push(fn),
 });
 globalThis.innerHeight = 932;
-globalThis.getComputedStyle = () => ({ getPropertyValue: () => "0ms", transform: "none" });
+globalThis.addEventListener = () => {};
+globalThis.getComputedStyle = () => ({ getPropertyValue: () => durToken, transform: computedMatrix });
+globalThis.MutationObserver = class {
+  constructor(cb) { this.cb = cb; moCallbacks.push(cb); }
+  observe() {}
+  disconnect() {}
+};
 
 function mkClassList(init = "") {
   const s = new Set(init.split(/\\s+/).filter(Boolean));
@@ -62,12 +72,17 @@ function mkClassList(init = "") {
 function mkNode(tag, cls = "", parent = null) {
   const attrs = new Map();
   const listeners = new Map();
+  const captured = [];
+  const released = [];
   const node = {
+    id: "",
     tagName: tag.toUpperCase(),
     parentNode: parent,
     children: [],
+    dataset: {},
     hidden: false,
-    style: { transform: "" },
+    offsetWidth: 0,
+    style: { transform: "", setProperty() {} },
     classList: mkClassList(cls),
     get className() { return this.classList.toString(); },
     set className(v) { this.classList = mkClassList(v); },
@@ -77,6 +92,7 @@ function mkNode(tag, cls = "", parent = null) {
     addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, []); listeners.get(type).push(fn); },
     removeEventListener(type, fn) { const l = listeners.get(type); if (l) { const i = l.indexOf(fn); if (i >= 0) l.splice(i, 1); } },
     dispatch(type, ev = {}) { for (const fn of [...(listeners.get(type) || [])]) fn({ type, preventDefault() {}, ...ev }); },
+    appendChild(ch) { ch.parentNode = this; this.children.push(ch); return ch; },
     matches(sel) {
       return sel.split(",").some((part) => {
         const p = part.trim();
@@ -106,7 +122,10 @@ function mkNode(tag, cls = "", parent = null) {
     getBoundingClientRect() {
       return this.classList.contains("sheet-full") ? { top: 58, bottom: 926, height: 868 } : { top: 413, bottom: 926, height: 513 };
     },
-    setPointerCapture() {},
+    setPointerCapture(id) { captured.push(id); },
+    releasePointerCapture(id) { released.push(id); },
+    _captured: captured,
+    _released: released,
   };
   if (parent) parent.children.push(node);
   return node;
@@ -114,6 +133,7 @@ function mkNode(tag, cls = "", parent = null) {
 
 const body = mkNode("body");
 const panel = mkNode("aside", "panel app-dock cv-dock", body);
+panel.id = "app-dock-right";
 const oldGrip = mkNode("div", "sheet-grip cv-grip", panel);
 oldGrip.setAttribute("aria-hidden", "true");
 const head = mkNode("header", "cv-head", panel);
@@ -125,7 +145,7 @@ globalThis.document = {
   documentElement: mkNode("html"),
   createElement: (tag) => mkNode(tag),
   getElementById: (id) => (id === "topbar" ? { getBoundingClientRect: () => ({ bottom: 52 }) } : null),
-  querySelector: (sel) => (panel.classList.contains("sheet-full") && !panel.hidden ? panel : null),
+  querySelector: () => (panel.classList.contains("sheet-full") && !panel.hidden ? panel : null),
 };
 
 setLang("pl");
@@ -136,6 +156,7 @@ const initial = {
   tag: upgradedGrip.tagName,
   ariaHidden: upgradedGrip.getAttribute("aria-hidden"),
   expanded: upgradedGrip.getAttribute("aria-expanded"),
+  controls: upgradedGrip.getAttribute("aria-controls"),
   labelPl: upgradedGrip.getAttribute("aria-label"),
   state: ctrl.state,
 };
@@ -159,40 +180,101 @@ const afterTapHalf = {
   labelEn: upgradedGrip.getAttribute("aria-label"),
 };
 
-function dragOn(target, ys, pointerType = "touch", dt = 20) {
+function dragOn(target, ys, { pointerType = "touch", dt = 20, cancel = false, pointerId = 1 } = {}) {
   let t = 1000;
-  panel.dispatch("pointerdown", { pointerId: 1, pointerType, clientX: 200, clientY: ys[0], timeStamp: t, target });
+  panel.dispatch("pointerdown", { pointerId, pointerType, clientX: 200, clientY: ys[0], timeStamp: t, target });
   for (let i = 1; i < ys.length; i++) {
     t += dt;
-    panel.dispatch("pointermove", { pointerId: 1, pointerType, clientX: 200, clientY: ys[i], timeStamp: t, target });
+    panel.dispatch("pointermove", { pointerId, pointerType, clientX: 200, clientY: ys[i], timeStamp: t, target });
   }
-  panel.dispatch("pointerup", { pointerId: 1, pointerType, clientX: 200, clientY: ys[ys.length - 1], timeStamp: t + 10, target });
+  panel.dispatch(cancel ? "pointercancel" : "pointerup", { pointerId, pointerType, clientX: 200, clientY: ys[ys.length - 1], timeStamp: t + 10, target });
 }
 
-dragOn(head, [440, 420, 380, 320], "mouse");
+dragOn(head, [440, 420, 380, 320], { pointerType: "mouse" });
 const afterMouseDrag = ctrl.state;
 
-dragOn(chipBtn, [440, 400, 320], "touch");
+dragOn(chipBtn, [440, 400, 320]);
 const afterChipDrag = ctrl.state;
 
-dragOn(bodySec, [560, 500, 420], "touch");
+dragOn(bodySec, [560, 500, 420]);
 const afterBodyDrag = ctrl.state;
 
-dragOn(head, [440, 410, 360, 310], "touch");
+dragOn(head, [440, 410, 360, 310]);
 const afterHeadDragUp = { state: ctrl.state, full: panel.classList.contains("sheet-full") };
 
-dragOn(upgradedGrip, [70, 120, 190], "touch");
+panel.dispatch("click", { target: upgradedGrip });
+const afterClickRightAfterDrag = ctrl.state;
+
+dragOn(upgradedGrip, [70, 120, 190], { cancel: true });
+const afterCancelFromFull = { state: ctrl.state, full: panel.classList.contains("sheet-full") };
+
+dragOn(upgradedGrip, [70, 120, 190]);
 const afterDragDownToHalf = { state: ctrl.state, full: panel.classList.contains("sheet-full"), closedCount };
 
-dragOn(upgradedGrip, [425, 470, 540], "touch");
+dragOn(upgradedGrip, [425, 380, 300], { cancel: true });
+const afterCancelFromHalf = { state: ctrl.state, full: panel.classList.contains("sheet-full") };
+
+panel.dispatch("pointerdown", { pointerId: 3, pointerType: "touch", clientX: 200, clientY: 425, timeStamp: 2000, target: head });
+panel.dispatch("pointermove", { pointerId: 3, pointerType: "touch", clientX: 200, clientY: 360, timeStamp: 2020, target: head });
+panel.dispatch("click", { target: upgradedGrip });
+const clickDuringLiveDragState = ctrl.state;
+panel.dispatch("pointerup", { pointerId: 3, pointerType: "touch", clientX: 200, clientY: 310, timeStamp: 2040, target: head });
+const afterLiveDragRelease = ctrl.state;
+
+panel.dispatch("pointerdown", { pointerId: 7, pointerType: "touch", clientX: 200, clientY: 80, timeStamp: 3000, target: head });
+panel.dispatch("pointermove", { pointerId: 7, pointerType: "touch", clientX: 200, clientY: 130, timeStamp: 3020, target: head });
+const capturedBeforeReset = panel._captured.slice();
+resetSheet(panel);
+const releasedOnReset = panel._released.slice();
+panel.dispatch("pointermove", { pointerId: 7, pointerType: "touch", clientX: 200, clientY: 220, timeStamp: 3040, target: head });
+panel.dispatch("pointerup", { pointerId: 7, pointerType: "touch", clientX: 200, clientY: 220, timeStamp: 3050, target: head });
+const afterResetMidDrag = {
+  state: ctrl.state,
+  full: panel.classList.contains("sheet-full"),
+  transform: panel.style.transform,
+  capturedBeforeReset,
+  releasedOnReset,
+};
+
+reduced = false;
+durToken = "240ms";
+ctrl.setState("full");
+computedMatrix = "matrix(1, 0, 0, 1, 0, 140)";
+panel.dispatch("pointerdown", { pointerId: 9, pointerType: "touch", clientX: 200, clientY: 200, timeStamp: 4000, target: head });
+panel.dispatch("pointermove", { pointerId: 9, pointerType: "touch", clientX: 200, clientY: 220, timeStamp: 4020, target: head });
+const midFlightUpGrabTransform = panel.style.transform;
+panel.dispatch("pointerup", { pointerId: 9, pointerType: "touch", clientX: 200, clientY: 220, timeStamp: 4040, target: head });
+
+ctrl.setState("half");
+computedMatrix = "matrix(1, 0, 0, 1, 0, 180)";
+panel.dispatch("pointerdown", { pointerId: 10, pointerType: "touch", clientX: 200, clientY: 240, timeStamp: 5000, target: head });
+panel.dispatch("pointermove", { pointerId: 10, pointerType: "touch", clientX: 200, clientY: 200, timeStamp: 5020, target: head });
+const midFlightDownGrabTransform = panel.style.transform;
+panel.dispatch("pointerup", { pointerId: 10, pointerType: "touch", clientX: 200, clientY: 200, timeStamp: 5040, target: head });
+reduced = true;
+durToken = "0ms";
+computedMatrix = "none";
+resetSheet(panel);
+
+dragOn(upgradedGrip, [425, 470, 540]);
 const afterDragDownClose = { state: ctrl.state, closedCount, hidden: panel.hidden };
 
-panel.hidden = false;
-ctrl.setState("full");
-const expandedBeforeReset = ctrl.state;
-resetSheet(panel);
-const afterReset = { state: ctrl.state, full: panel.classList.contains("sheet-full"), bodyFull: body.classList.contains("sheet-full") };
+const ui = createUi({ mode: "advisor", setMode() {} }, { toast() {}, onLayout() {} });
+const leftDock = ui.dock("left", { width: 380, label: "Advisors" });
+const advRoot = mkNode("div", "adv-root", leftDock);
+const rawAdvGrip = mkNode("div", "adv-grip", advRoot);
+rawAdvGrip.setAttribute("aria-hidden", "true");
+moCallbacks.forEach((cb) => cb());
+const upgradedAdvGrip = leftDock.querySelector(".sheet-grip");
+const dockUpgrade = {
+  dockId: leftDock.id,
+  tag: upgradedAdvGrip?.tagName,
+  controls: upgradedAdvGrip?.getAttribute("aria-controls"),
+  expanded: upgradedAdvGrip?.getAttribute("aria-expanded"),
+  label: upgradedAdvGrip?.getAttribute("aria-label"),
+};
 
+panel.hidden = false;
 ctrl.setState("full");
 mobile = false;
 mqListeners.forEach((fn) => fn());
@@ -200,7 +282,10 @@ const afterDesktop = { state: ctrl.state, full: panel.classList.contains("sheet-
 
 console.log(JSON.stringify({
   initial, afterTapFull, afterTapHalf, afterMouseDrag, afterChipDrag, afterBodyDrag,
-  afterHeadDragUp, afterDragDownToHalf, afterDragDownClose, expandedBeforeReset, afterReset, afterDesktop,
+  afterHeadDragUp, afterClickRightAfterDrag, afterCancelFromFull, afterDragDownToHalf, afterCancelFromHalf,
+  clickDuringLiveDragState, afterLiveDragRelease, afterResetMidDrag,
+  midFlightUpGrabTransform, midFlightDownGrabTransform,
+  afterDragDownClose, dockUpgrade, afterDesktop,
 }));
 """
 
@@ -237,6 +322,7 @@ class SheetTests(unittest.TestCase):
         self.assertEqual(r["initial"]["tag"], "BUTTON")
         self.assertIsNone(r["initial"]["ariaHidden"])
         self.assertEqual(r["initial"]["expanded"], "false")
+        self.assertEqual(r["initial"]["controls"], "app-dock-right")
         self.assertTrue(r["initial"]["labelPl"])
         self.assertEqual(r["initial"]["state"], "half")
 
@@ -244,7 +330,7 @@ class SheetTests(unittest.TestCase):
         self.assertTrue(r["afterTapFull"]["hasFull"])
         self.assertTrue(r["afterTapFull"]["bodyFull"])
         self.assertEqual(r["afterTapFull"]["expanded"], "true")
-        self.assertNotEqual(r["afterTapFull"]["labelPl"], r["initial"]["labelPl"])
+        self.assertEqual(r["afterTapFull"]["labelPl"], r["initial"]["labelPl"])
 
         self.assertEqual(r["afterTapHalf"]["state"], "half")
         self.assertFalse(r["afterTapHalf"]["hasFull"])
@@ -256,10 +342,25 @@ class SheetTests(unittest.TestCase):
         self.assertEqual(r["afterChipDrag"], "half")
         self.assertEqual(r["afterBodyDrag"], "half")
         self.assertEqual(r["afterHeadDragUp"], {"state": "full", "full": True})
+        self.assertEqual(r["afterClickRightAfterDrag"], "full")
+        self.assertEqual(r["afterCancelFromFull"], {"state": "full", "full": True})
         self.assertEqual(r["afterDragDownToHalf"], {"state": "half", "full": False, "closedCount": 0})
+        self.assertEqual(r["afterCancelFromHalf"], {"state": "half", "full": False})
+        self.assertEqual(r["clickDuringLiveDragState"], "half")
+        self.assertEqual(r["afterLiveDragRelease"], "full")
+        self.assertIn(7, r["afterResetMidDrag"]["capturedBeforeReset"])
+        self.assertIn(7, r["afterResetMidDrag"]["releasedOnReset"])
+        self.assertEqual(r["afterResetMidDrag"]["state"], "half")
+        self.assertFalse(r["afterResetMidDrag"]["full"])
+        self.assertEqual(r["afterResetMidDrag"]["transform"], "")
+        self.assertEqual(r["midFlightUpGrabTransform"], "translateY(160px)")
+        self.assertEqual(r["midFlightDownGrabTransform"], "translateY(140px)")
         self.assertEqual(r["afterDragDownClose"], {"state": "half", "closedCount": 1, "hidden": True})
-        self.assertEqual(r["expandedBeforeReset"], "full")
-        self.assertEqual(r["afterReset"], {"state": "half", "full": False, "bodyFull": False})
+        self.assertEqual(r["dockUpgrade"]["dockId"], "app-dock-left")
+        self.assertEqual(r["dockUpgrade"]["tag"], "BUTTON")
+        self.assertEqual(r["dockUpgrade"]["controls"], "app-dock-left")
+        self.assertEqual(r["dockUpgrade"]["expanded"], "false")
+        self.assertTrue(r["dockUpgrade"]["label"])
         self.assertEqual(r["afterDesktop"], {"state": "half", "full": False, "bodyFull": False})
 
     def test_single_implementation_and_css_guards(self):
@@ -268,13 +369,20 @@ class SheetTests(unittest.TestCase):
         motion = (ROOT / "web/css/motion.css").read_text(encoding="utf-8")
         info = (ROOT / "web/js/ui/infoPanel.js").read_text(encoding="utf-8")
         cv = (ROOT / "web/js/ext/cityView/index.js").read_text(encoding="utf-8")
+        screen = (ROOT / "web/js/ext/cityView/screen.js").read_text(encoding="utf-8")
         api = (ROOT / "web/js/app/api.js").read_text(encoding="utf-8")
 
         self.assertRegex(style, r"\.cp-close \{[^}]*position: relative;")
         self.assertNotRegex(style, r"\.cp-close \{[^}]*position: static;")
         self.assertRegex(style, r"#city-panel\.sheet-full, \.app-dock\.sheet-full \{ top: calc\(var\(--topbar-h\) \+ 6px\); height: auto; \}")
         self.assertRegex(style, r"\.sheet-grip \{[^}]*height: 44px;")
+        self.assertRegex(style, r"\.app-dock\.adv-dock \.adv-grip \{[^}]*position: sticky; top: 0;")
+        self.assertRegex(style, r"\.app-dock\.adv-dock \.adv-head \{ top: 44px;")
+        self.assertRegex(style, r"\.yield-grid \{ grid-template-columns: repeat\(5, minmax\(0, auto\)\);")
+        self.assertNotRegex(style, r"\.yield-tile \.lbl \{[^}]*font-size: 10px")
         self.assertRegex(cityview, r"\.cv-dock \.cv-grip \{[^}]*height: 44px;")
+        self.assertRegex(cityview, r"\.cv-tabs \{ top: 44px; z-index: 5; padding: 5px 8px; \}")
+        self.assertIn("function stickyOffset(el)", screen)
         self.assertIn("#city-panel.sheet-dragging, .app-dock.sheet-dragging { transition: none; }", motion)
         self.assertNotIn("dragging-sheet", info + motion)
         self.assertNotIn("cv-dragging", cv + motion)

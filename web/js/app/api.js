@@ -259,6 +259,7 @@ export function createUi(app, { toast, onLayout }) {
     const wasHidden = !el || el.hidden;
     if (!el) {
       el = document.createElement("aside");
+      el.id = `app-dock-${side}`;
       el.className = `panel app-dock app-dock-${side}`;
       el.dataset.side = side;
       el.setAttribute("role", "region");

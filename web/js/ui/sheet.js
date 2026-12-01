@@ -42,9 +42,10 @@ export function dragVelocity(samples, now = null) {
   return (last.y - ref.y) / dt;
 }
 
-export function sheetGripHtml(extraClass = "") {
+export function sheetGripHtml(extraClass = "", controlsId = "") {
   const cls = extraClass ? `sheet-grip ${extraClass}` : "sheet-grip";
-  return `<button type="button" class="${cls}" aria-expanded="false" aria-label="${esc(t("sheet.expand"))}"></button>`;
+  const ctrl = controlsId ? ` aria-controls="${esc(controlsId)}"` : "";
+  return `<button type="button" class="${cls}" aria-expanded="false" aria-label="${esc(t("sheet.fullHeight"))}"${ctrl}></button>`;
 }
 
 function isMobileViewport() {
@@ -75,7 +76,9 @@ function ensureGripButton(el, expanded) {
   }
   btn.removeAttribute?.("aria-hidden");
   btn.setAttribute("aria-expanded", String(expanded));
-  btn.setAttribute("aria-label", t(expanded ? "sheet.collapse" : "sheet.expand"));
+  btn.setAttribute("aria-label", t("sheet.fullHeight"));
+  if (el.id) btn.setAttribute("aria-controls", el.id);
+  else btn.removeAttribute?.("aria-controls");
   return btn;
 }
 
@@ -114,6 +117,35 @@ export function attachSheet(el, opts = {}) {
     const fn = settleCleanup;
     settleCleanup = null;
     fn();
+  }
+
+  function releaseCapture(d) {
+    if (!d?.captured) return;
+    d.captured = false;
+    try { el.releasePointerCapture?.(d.id); } catch {}
+  }
+
+  function waitTransition(dur, onDone) {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      settleCleanup = null;
+      el.removeEventListener("transitionend", onEnd);
+      clearTimeout(timer);
+      onDone?.();
+    };
+    const onEnd = (ev) => {
+      if (ev.target === el && ev.propertyName === "transform") finish();
+    };
+    const timer = setTimeout(finish, dur + 80);
+    el.addEventListener("transitionend", onEnd);
+    settleCleanup = () => {
+      if (done) return;
+      done = true;
+      el.removeEventListener("transitionend", onEnd);
+      clearTimeout(timer);
+    };
   }
 
   function sync() {
@@ -182,18 +214,22 @@ export function attachSheet(el, opts = {}) {
           el.getBoundingClientRect?.();
         }
       }
+      const willMove = dur > 0 && (!!el.style.transform || currentTranslateY(el) > 0.5);
       state = "full";
       el.classList.remove("sheet-dragging");
       el.style.transform = "";
       sync();
+      if (willMove) waitTransition(dur, null);
       return;
     }
 
     state = "half";
     sync();
     if (!el.classList.contains("sheet-full")) {
+      const willMove = dur > 0 && (!!el.style.transform || currentTranslateY(el) > 0.5);
       el.classList.remove("sheet-dragging");
       el.style.transform = "";
+      if (willMove) waitTransition(dur, null);
       return;
     }
 
@@ -205,31 +241,16 @@ export function attachSheet(el, opts = {}) {
 
     el.classList.remove("sheet-dragging");
     el.style.transform = `translateY(${travel}px)`;
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      settleCleanup = null;
-      el.removeEventListener("transitionend", onEnd);
-      clearTimeout(timer);
-      snapToHalfDom();
-    };
-    const onEnd = (ev) => {
-      if (ev.target === el && ev.propertyName === "transform") finish();
-    };
-    const timer = setTimeout(finish, dur + 80);
-    el.addEventListener("transitionend", onEnd);
-    settleCleanup = () => {
-      if (done) return;
-      done = true;
-      el.removeEventListener("transitionend", onEnd);
-      clearTimeout(timer);
-    };
+    waitTransition(dur, snapToHalfDom);
   }
 
   function reset() {
     cancelSettle();
-    drag = null;
+    if (drag) {
+      if (drag.moved) suppressClickUntil = performance.now() + 350;
+      releaseCapture(drag);
+      drag = null;
+    }
     state = "half";
     el.classList.remove("sheet-dragging", "sheet-full");
     el.style.transform = "";
@@ -238,7 +259,7 @@ export function attachSheet(el, opts = {}) {
 
   el.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse" || !isMobileViewport() || el.hidden) return;
-    if (e.isPrimary === false) return;
+    if (e.isPrimary === false || drag) return;
     const onGrip = e.target?.closest?.(".sheet-grip, .cv-grip, .adv-grip");
     if (!onGrip) {
       if (!e.target?.closest?.(headSelector)) return;
@@ -249,7 +270,7 @@ export function attachSheet(el, opts = {}) {
       baseOffset = currentTranslateY(el);
       cancelSettle();
       el.classList.add("sheet-dragging");
-      if (baseOffset) el.style.transform = `translateY(${baseOffset}px)`;
+      el.style.transform = `translateY(${baseOffset}px)`;
     }
     const ts = e.timeStamp || performance.now();
     const isFullDom = el.classList.contains("sheet-full");
@@ -260,6 +281,7 @@ export function attachSheet(el, opts = {}) {
       startY: e.clientY,
       dy: 0,
       moved: false,
+      captured: false,
       onGrip: !!onGrip,
       startState: state,
       fullDuringDrag: isFullDom,
@@ -284,35 +306,34 @@ export function attachSheet(el, opts = {}) {
       }
       if (Math.abs(dy) < DRAG_SLOP) return;
       drag.moved = true;
-      try { el.setPointerCapture?.(e.pointerId); } catch {}
+      try { el.setPointerCapture?.(e.pointerId); drag.captured = true; } catch {}
     }
 
     if (drag.startState === "half") {
-      if (dy < 0 && !drag.fullDuringDrag) {
+      if (drag.startOffset + dy < 0 && !drag.fullDuringDrag) {
         const halfTop = el.getBoundingClientRect?.().top ?? 0;
         el.classList.add("sheet-dragging", "sheet-full");
         const fullTop = el.getBoundingClientRect?.().top ?? halfTop;
         drag.travel = Math.max(0, halfTop - fullTop);
-        drag.startOffset = drag.travel;
+        drag.startOffset += drag.travel;
         savedTravel = drag.travel;
         savedHeight = typeof innerHeight === "number" ? innerHeight : 0;
         drag.fullDuringDrag = true;
       }
       el.classList.add("sheet-dragging");
-      const y = drag.fullDuringDrag ? Math.max(0, drag.startOffset + dy) : Math.max(0, dy);
-      el.style.transform = `translateY(${y}px)`;
+      el.style.transform = `translateY(${Math.max(0, drag.startOffset + dy)}px)`;
       return;
     }
 
     el.classList.add("sheet-dragging");
-    const y = Math.max(0, drag.startOffset + dy);
-    el.style.transform = `translateY(${y}px)`;
+    el.style.transform = `translateY(${Math.max(0, drag.startOffset + dy)}px)`;
   });
 
   const finishDrag = (e) => {
     if (!drag || e.pointerId !== drag.id) return;
     const d = drag;
     drag = null;
+    releaseCapture(d);
     if (!d.moved) {
       if (el.classList.contains("sheet-dragging")) setState(d.startState);
       return;
@@ -338,7 +359,7 @@ export function attachSheet(el, opts = {}) {
   el.addEventListener("click", (e) => {
     const grip = e.target?.closest?.(".sheet-grip");
     if (!grip || !isMobileViewport()) return;
-    if (performance.now() < suppressClickUntil) {
+    if (drag || performance.now() < suppressClickUntil) {
       e.preventDefault();
       return;
     }
