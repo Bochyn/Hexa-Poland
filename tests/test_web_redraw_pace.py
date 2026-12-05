@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 SCRIPT = """
-import { staticRenderDue, redrawPace, heldRedraw, heldWait, SLOW_REDRAW_MS, QUICK_REDRAW_MS, HOLD_PAUSE_MS, SETTLE_MS } from "./web/js/gesture.js";
+import { staticRenderDue, redrawPace, redrawStopwatch, fingerRests, heldRedraw, heldWait, SLOW_REDRAW_MS, QUICK_REDRAW_MS, HOLD_PAUSE_MS, SETTLE_MS, REST_SLOP } from "./web/js/gesture.js";
 import { makeGrid } from "./web/js/hex.js";
 globalThis.Path2D = class { constructor() {} moveTo() {} lineTo() {} closePath() {} rect() {} addPath() {} };
 const blank = new Proxy({}, { get: () => () => {}, set: () => true });
@@ -24,6 +24,19 @@ const between = (SLOW_REDRAW_MS + QUICK_REDRAW_MS) / 2;
 const sticky = redrawPace();
 const stays = [];
 for (const ms of [between, SLOW_REDRAW_MS + 20, between, between, QUICK_REDRAW_MS - 10, QUICK_REDRAW_MS - 10]) { sticky.note(ms); stays.push(sticky.slow); }
+const timed = (run) => {
+  const notes = [];
+  const done = run(redrawStopwatch({ note: (ms) => notes.push(Math.round(ms)) }));
+  return { notes, done };
+};
+const watch = {
+  alone: timed((s) => { const a = s.start(1000, 0); s.check(1016, 0); return s.finish(a, 1040, 0); }),
+  longFrame: timed((s) => { const a = s.start(1000, 0); s.check(1300, 0); return s.finish(a, 1340, 0); }),
+  atTheLimit: timed((s) => { const a = s.start(0, 0); s.check(SLOW_REDRAW_MS, 0); return s.finish(a, SLOW_REDRAW_MS + 20, 0); }),
+  quickPair: timed((s) => { const a = s.start(1000, 0); s.check(1016, 0); const b = s.start(1016, 0); return [s.finish(a, 1033, 0), s.finish(b, 1050, 0)]; }),
+  longRun: timed((s) => { const a = s.start(1000, 0); s.check(1300, 0); const b = s.start(1300, 0); s.check(1600, 0); return [s.finish(a, 1620, 0), s.finish(b, 1640, 0)]; }),
+  hiddenMeanwhile: timed((s) => { const a = s.start(1000, 0); s.check(9000, 1); return s.finish(a, 9000, 1); }),
+};
 const held = (o) => heldRedraw({ slow: true, busy: true, paused: false, rest: 0, sameLook: true, ...o });
 const grid = makeGrid({ radius: 2, cols: 4, rows: 3 });
 const world = { grid, raw: { width: 800, height: 400, owner: new Array(grid.size).fill(0) }, water: new Array(grid.size).fill(0), colors: new Array(grid.size).fill("#eee") };
@@ -55,7 +68,9 @@ console.log(JSON.stringify({
     moving: held({}), fast: held({ slow: false }), fingerStill: held({ paused: true }), otherLook: held({ sameLook: false }),
     justStopped: held({ busy: false, rest: SETTLE_MS - 1 }), settled: held({ busy: false, rest: SETTLE_MS }),
   },
-  early, late, drawn,
+  early, late, drawn, watch,
+  rests: [fingerRests(100, 100, 101, 99), fingerRests(100, 100, 100, 100), fingerRests(100, 100, 100 + REST_SLOP, 100), fingerRests(100, 100, 100, 92)],
+  slop: REST_SLOP,
 }));
 """
 
@@ -102,6 +117,20 @@ class RedrawPaceTests(unittest.TestCase):
         self.assertEqual(waits["jumped"], {"timer": "settle", "ms": settle + 1})
         self.assertEqual(waits["longStopped"], {"timer": "settle", "ms": 1})
 
+    def test_a_redraw_is_timed_two_frames_later_or_at_the_next_frame_once_that_frame_ran_long(self):
+        slow = self.r["limits"][0]
+        watch = self.r["watch"]
+        self.assertEqual(watch["alone"], {"notes": [40], "done": True})
+        self.assertEqual(watch["longFrame"], {"notes": [300], "done": False})
+        self.assertEqual(watch["atTheLimit"], {"notes": [slow + 20], "done": True})
+        self.assertEqual(watch["quickPair"], {"notes": [34], "done": [False, True]})
+        self.assertEqual(watch["longRun"], {"notes": [300, 300], "done": [False, False]})
+        self.assertEqual(watch["hiddenMeanwhile"], {"notes": [], "done": True})
+
+    def test_a_finger_that_trembles_within_a_few_pixels_counts_as_resting(self):
+        self.assertTrue(1 <= self.r["slop"] <= 6, self.r["slop"])
+        self.assertEqual(self.r["rests"], [True, True, False, False])
+
     def test_the_minimap_base_is_drawn_over_the_whole_world_as_the_backdrop(self):
         self.assertFalse(self.r["early"])
         self.assertTrue(self.r["late"])
@@ -119,7 +148,10 @@ class MainHoldsRedrawsTest(unittest.TestCase):
         src = (ROOT / "web/js/main.js").read_text(encoding="utf-8")
         self.assertIn("const pace = redrawPace();", src)
         self.assertIn("timeRedraw(t0);", src)
-        self.assertIn("if (epoch === shownEpoch && !document.hidden && drawnAt === lastStaticAt) pace.note(performance.now() - t0);", src)
+        self.assertIn("const stopwatch = redrawStopwatch(pace);", src)
+        self.assertIn("const mark = stopwatch.start(t0, shownEpoch);", src)
+        self.assertIn("if (!stopwatch.finish(mark, performance.now(), document.hidden ? -1 : shownEpoch)) return;", src)
+        self.assertLess(src.index("stopwatch.check(t0, shownEpoch);"), src.index("const hold = heldRedraw("))
         self.assertIn("const busy = settling || touching || camNow !== drawnCam;", src)
         self.assertIn("const paused = touching && !moving && t0 - lastMoveAt >= HOLD_PAUSE_MS;", src)
         self.assertIn("const rest = t0 - Math.max(lastBusyAt, lastStaticAt);", src)
@@ -133,10 +165,12 @@ class MainHoldsRedrawsTest(unittest.TestCase):
         self.assertIn('if (wait?.timer === "settle" && !settleTimer) settleTimer = setTimeout(() => { settleTimer = 0; requestDraw(); }, wait.ms);', src)
         backdrop = src.index("minimap.backdrop(ctx, cam);")
         self.assertLess(backdrop, src.index("ctx.drawImage(cache.cv, dx, dy, vp.cssW * k, vp.cssH * k);"))
-        self.assertEqual(src.count("waitForPause();"), 2)
+        self.assertEqual(src.count("waitForPause(p);"), 2)
+        self.assertIn("if (fingerRests(p.restX, p.restY, p.x, p.y)) return;", src)
         down = src[src.index('canvas.addEventListener("pointerdown"'):src.index('canvas.addEventListener("pointermove"')]
         self.assertTrue("lastMoveAt = performance.now();" in down, "a new touch does not restart the pause clock")
-        self.assertFalse("waitForPause();" in down, "a finger that only rests must not schedule a redraw")
+        self.assertTrue("restX: e.clientX, restY: e.clientY" in down, "a new touch does not remember where it landed")
+        self.assertFalse("waitForPause(" in down, "a finger that only rests must not schedule a redraw")
 
 
 if __name__ == "__main__":

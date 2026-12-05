@@ -17,7 +17,7 @@ import { Minimap } from "./ui/minimap.js";
 import { icon } from "./ui/icon.js";
 import { initSearch } from "./app/search.js";
 import { createEmitter, createHashState, createModes, createUi, createMapToggles } from "./app/api.js";
-import { DOUBLE_MS, TAP_GUARD_MS, GESTURE_RENDER_MS, HOLD_PAUSE_MS, TOUCH_PLATE_PAD, tapPlan, leftTapSpot, touchReach, nearestRect, staticRenderDue, coverShare, redrawPace, heldRedraw, heldWait } from "./gesture.js";
+import { DOUBLE_MS, TAP_GUARD_MS, GESTURE_RENDER_MS, HOLD_PAUSE_MS, TOUCH_PLATE_PAD, tapPlan, leftTapSpot, touchReach, nearestRect, staticRenderDue, coverShare, redrawPace, redrawStopwatch, fingerRests, heldRedraw, heldWait } from "./gesture.js";
 import { drawHighlight, drawOverlays, invalidateHighlight, highlightBounds } from "./render/overlays.js";
 import { resourceFilterSig, layerActive, layerError, indexResourceHits, findResourceHit, Z as LAYER_Z } from "./render/map.js";
 import { installExtensions } from "./ext/index.js";
@@ -115,11 +115,11 @@ async function main() {
   let lastBusyAt = 0;
   let pauseTimer = 0;
   let settleTimer = 0;
-  let paceProbe = 0;
   let shownEpoch = 0;
   let drawnCam = "";
   let warmWanted = false;
   const pace = redrawPace();
+  const stopwatch = redrawStopwatch(pace);
   const perf = { static: [], frame: [], warm: [], pace };
 
   const minimap = new Minimap(document.getElementById("minimap"), w, cam, (x, y) => {
@@ -193,17 +193,19 @@ async function main() {
   }
 
   function timeRedraw(t0) {
-    if (paceProbe || document.hidden) return;
-    const epoch = shownEpoch, drawnAt = lastStaticAt;
-    paceProbe = requestAnimationFrame(() => requestAnimationFrame(() => {
-      paceProbe = 0;
-      if (epoch === shownEpoch && !document.hidden && drawnAt === lastStaticAt) pace.note(performance.now() - t0);
+    if (document.hidden) return;
+    const mark = stopwatch.start(t0, shownEpoch);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!stopwatch.finish(mark, performance.now(), document.hidden ? -1 : shownEpoch)) return;
       if (warmWanted && !pace.slow) scheduleWarm();
       warmWanted = false;
     }));
   }
 
-  function waitForPause() {
+  function waitForPause(p) {
+    if (fingerRests(p.restX, p.restY, p.x, p.y)) return;
+    p.restX = p.x;
+    p.restY = p.y;
     lastMoveAt = performance.now();
     clearTimeout(pauseTimer);
     pauseTimer = 0;
@@ -275,6 +277,7 @@ async function main() {
   function draw(moving) {
     if (!w.colors) return;
     const t0 = performance.now();
+    stopwatch.check(t0, shownEpoch);
     const v = cam.view();
     const c = cache.vp;
     const dragging = !!(drag && drag.moved);
@@ -1004,7 +1007,8 @@ async function main() {
       requestDraw();
     }
     const lh = city ? null : hitLayer(mx, my);
-    canvas.style.cursor = lh && typeof lh.layer.click === "function" ? "pointer" : "";
+    const resource = hitResource(mx, my);
+    canvas.classList.toggle("clickable", !!(city || resource || (lh && typeof lh.layer.click === "function")));
     let tip = null;
     if (lh && typeof lh.layer.tooltip === "function") {
       try {
@@ -1017,11 +1021,11 @@ async function main() {
     else if (tip != null && tip !== "") showHtmlTooltip(mx, my, tip);
     else if (cell >= 0) showCellTooltip(mx, my, w, cell, state.lens, state.showResources);
     else hideTooltip();
-    if (events.has("hover")) emitHover(cell, city || w.cityByCell.get(cell) || null, hitResource(mx, my), mx, my, lh);
+    if (events.has("hover")) emitHover(cell, city || w.cityByCell.get(cell) || null, resource, mx, my, lh);
   }
 
   canvas.addEventListener("pointerdown", (e) => {
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, restX: e.clientX, restY: e.clientY });
     try { canvas.setPointerCapture(e.pointerId); } catch {  }
     lastMoveAt = performance.now();
     cam.stop();
@@ -1051,7 +1055,7 @@ async function main() {
       cam.panBy(cx - pinch.cx, cy - pinch.cy);
       pinch = { dist, cx, cy };
       moved();
-      waitForPause();
+      waitForPause(p);
       requestDraw();
       return;
     }
@@ -1062,7 +1066,7 @@ async function main() {
         canvas.classList.add("dragging");
         if (start) cam.panBy(p.x - drag.x0, p.y - drag.y0); else cam.panBy(dx, dy);
         moved();
-        waitForPause();
+        waitForPause(p);
         requestDraw();
       }
     }

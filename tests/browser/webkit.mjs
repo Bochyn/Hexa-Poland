@@ -51,7 +51,7 @@ try {
       pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, bubbles: true, cancelable: true, buttons: type === "pointerup" ? 0 : 1,
     }));
     const frame = () => new Promise((r) => requestAnimationFrame(r));
-    const from = performance.now();
+    const from = performance.now(), x0 = window.__app.cam.x;
     fire("pointerdown", cx + 110, cy - 40);
     for (let i = 1; i <= 40; i++) {
       fire("pointermove", cx + 110 - 6 * i, cy - 40 + 2 * i);
@@ -59,9 +59,10 @@ try {
     }
     fire("pointerup", cx - 130, cy + 40);
     for (let i = 0; i < 60; i++) await frame();
-    return { from, to: performance.now(), frames: window.__frames, moved: window.__app.cam.x };
+    return { from, to: performance.now(), frames: window.__frames, moved: window.__app.cam.x !== x0 };
   });
   out.dragWorstFrame = worstFrame(drag.frames, drag.from, drag.to);
+  out.dragMoved = drag.moved;
 
   const spot = await page.evaluate(() => {
     const a = window.__app, g = a.w.grid, c = a.data.cities.find((x) => x.name === "Kraków" && x.tier === "city");

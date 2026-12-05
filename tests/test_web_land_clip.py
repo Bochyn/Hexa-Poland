@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = """
 import { makeGrid } from "./web/js/hex.js";
 import { drawStatic, landSides, LAND_INSIDE, LAND_RIM } from "./web/js/render/map.js";
+import { shoreRegions } from "./web/js/render/art/water.js";
 globalThis.Path2D = class { constructor() {} moveTo() {} lineTo() {} closePath() {} rect() {} addPath() {} };
 const grid = makeGrid({ radius: 5, cols: 7, rows: 7 });
 const n = grid.size;
@@ -29,15 +30,23 @@ const lake = landSides(world((w) => { w.water[at(3, 3)] = 3; }));
 const abroad = landSides(world((w) => { w.raw.owner[at(3, 3)] = -2; }));
 const w = world((x) => { x.water[at(1, 1)] = 1; x.raw.owner[at(5, 5)] = -2; });
 const side = landSides(w);
-const tiles = { open: 0, shore: 0, both: 0 };
+const shore = shoreRegions(w).land;
+const tiles = {};
+const order = [];
 const images = [];
 const saved = [];
-let clips = 0;
+const clips = [];
+const under = () => clips.join(" > ") || "none";
 const ctx = new Proxy({
   canvas: { width: 400, height: 400 }, measureText: () => ({ width: 20 }), getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
-  save() { saved.push(clips); }, restore() { clips = saved.pop() ?? 0; }, clip() { clips++; },
-  fill(path) { if (path === undefined) tiles[clips === 0 ? "open" : clips === 1 ? "shore" : "both"]++; },
-  drawImage() { images.push(clips); },
+  save() { saved.push(clips.length); }, restore() { clips.length = saved.pop() ?? 0; },
+  clip(path, rule) { clips.push(`${path === shore ? "shore" : "hexes"} ${rule ?? "nonzero"}`); },
+  fill(path) {
+    if (path !== undefined) return;
+    tiles[under()] = (tiles[under()] || 0) + 1;
+    order.push(under());
+  },
+  drawImage() { images.push(under()); },
 }, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => ((t[k] = v), true) });
 w.reliefImage = { width: 2, height: 2 };
 w._reliefShade = { width: 2, height: 2 };
@@ -50,7 +59,7 @@ console.log(JSON.stringify({
   abroad: [abroad[at(3, 3)], abroad[at(3, 4)]],
   kinds: [0, LAND_INSIDE, LAND_RIM],
   inside: count(side, LAND_INSIDE), rim: count(side, LAND_RIM),
-  tiles, images,
+  tiles, images, insideFirst: order.lastIndexOf("none") < order.indexOf("shore evenodd"),
 }));
 """
 
@@ -72,12 +81,11 @@ class LandClipTests(unittest.TestCase):
         tiles = self.r["tiles"]
         self.assertGreater(self.r["inside"], 3)
         self.assertGreater(self.r["rim"], 3)
-        self.assertEqual(tiles["open"], self.r["inside"])
-        self.assertEqual(tiles["shore"], self.r["rim"])
-        self.assertEqual(tiles["both"], 0)
+        self.assertEqual(tiles, {"none": self.r["inside"], "shore evenodd": self.r["rim"]})
+        self.assertTrue(self.r["insideFirst"])
 
     def test_the_hill_shade_is_still_drawn_inside_both_clips(self):
-        self.assertEqual(self.r["images"], [2])
+        self.assertEqual(self.r["images"], ["shore evenodd > hexes nonzero"])
 
 
 if __name__ == "__main__":
