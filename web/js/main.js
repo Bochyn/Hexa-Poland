@@ -1007,7 +1007,8 @@ async function main() {
       requestDraw();
     }
     const lh = city ? null : hitLayer(mx, my);
-    canvas.style.cursor = lh && typeof lh.layer.click === "function" ? "pointer" : "";
+    const resource = hitResource(mx, my);
+    canvas.classList.toggle("clickable", !!(city || resource || (lh && typeof lh.layer.click === "function")));
     let tip = null;
     if (lh && typeof lh.layer.tooltip === "function") {
       try {
@@ -1020,7 +1021,7 @@ async function main() {
     else if (tip != null && tip !== "") showHtmlTooltip(mx, my, tip);
     else if (cell >= 0) showCellTooltip(mx, my, w, cell, state.lens, state.showResources);
     else hideTooltip();
-    if (events.has("hover")) emitHover(cell, city || w.cityByCell.get(cell) || null, hitResource(mx, my), mx, my, lh);
+    if (events.has("hover")) emitHover(cell, city || w.cityByCell.get(cell) || null, resource, mx, my, lh);
   }
 
   canvas.addEventListener("pointerdown", (e) => {

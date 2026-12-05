@@ -63,6 +63,18 @@ class TouchTests(unittest.TestCase):
         self.assertRegex(CSS, r"@media \(max-width: 700px\) \{\s*\.share-pop, \.help-card, #city-panel, \.app-dock \{ background: var\(--glass-fill-strong\); \}")
 
 
+class MouseCursorTests(unittest.TestCase):
+    def test_the_map_shows_a_hand_over_anything_it_can_open(self):
+        main = (ROOT / "web/js/main.js").read_text(encoding="utf-8")
+        self.assertIn('canvas.classList.toggle("clickable", !!(city || resource || (lh && typeof lh.layer.click === "function")));', main)
+        self.assertNotIn("canvas.style.cursor", main)
+        self.assertIn('if (hit && owner.handlers.onClick) canvas.classList.add("clickable");', (ROOT / "web/js/ext/advisors/index.js").read_text(encoding="utf-8"))
+        self.assertLess(CSS.index("#map.clickable { cursor: pointer; }"), CSS.index("#map.dragging { cursor: grabbing; }"))
+
+    def test_every_enabled_control_shows_a_hand_unless_a_class_says_otherwise(self):
+        self.assertIn(':where(button, select, summary, label:has(> input), [role="button"], [role="tab"], [role="option"], [role="menuitem"]):where(:not(:disabled, [aria-disabled="true"])) { cursor: pointer; }', CSS)
+
+
 def src(path):
     return (ROOT / path).read_text(encoding="utf-8")
 

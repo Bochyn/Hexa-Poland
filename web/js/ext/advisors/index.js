@@ -251,6 +251,7 @@ export function install(app) {
         if (!hit) for (const b of active.bubbles) b.handlers.onHover?.(null);
       });
     }
+    if (hit && owner.handlers.onClick) canvas.classList.add("clickable");
     if (hit && owner.handlers.tip) tip.show(e.clientX, e.clientY, owner.handlers.tip(hit));
     else tip.hide();
   });
