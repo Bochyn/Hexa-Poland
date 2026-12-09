@@ -90,8 +90,8 @@ export const ROAD_LINES = {
 };
 
 export const LENS = Object.freeze({
-  sequential: ["#C3D1D6", SLATE_LIGHT, SLATE_MID, SLATE_DEEP, NAVY],
-  diverging: ["#9E4A43", "#C99A94", "#E6E6E6", SLATE_LIGHT, NAVY],
+  sequential: ["#F6E8A6", "#CBB970", "#7D9582", "#446D7B", NAVY],
+  diverging: ["#A8382B", "#E08A6C", "#F2F2EE", "#58A1A6", NAVY],
   noData: "#A9A9A9",
   neutralSat: 0.2, neutralToGround: 0.75,
   muteSat: 0.35, muteToGround: 0.15,

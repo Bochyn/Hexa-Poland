@@ -1,7 +1,7 @@
 import { compact, dec, esc, int, money, pct } from "../format.js";
 import { lang, plural, t } from "../i18n.js";
 import { lensScale } from "../world.js";
-import { rampColor, parseHex } from "../color.js";
+import { rampColor, rampHexStops, parseHex } from "../color.js";
 import { NAVY, lensRamp, rgba } from "../palette.js";
 import { icon, glyph } from "./icon.js";
 import { afterLeave, growOnce } from "./motion.js";
@@ -128,7 +128,7 @@ export function initLensDock(opts) {
 
   const rampStops = (l) => (l.format === "category"
     ? lensRamp(l).map((c, k, a) => `${esc(c)} ${(k / a.length) * 100}% ${((k + 1) / a.length) * 100}%`).join(",")
-    : lensRamp(l).map(esc).join(","));
+    : rampHexStops(lensRamp(l)).map(esc).join(","));
   const isActive = (l) => (l.id ?? null) === (active?.id ?? null);
   const quickBtn = (l) =>
     `<button class="lens-btn ${isActive(l) ? "active" : ""}" data-id="${esc(l.id ?? "")}" aria-pressed="${isActive(l)}" aria-label="${esc(lensName(l))}"

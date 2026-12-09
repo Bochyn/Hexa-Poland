@@ -69,6 +69,7 @@ WARM_ALLOWED = {
     "#b08a5a",
     "#ee8a1e",
     "#b8a26a", "#c2b65c", "#c9b44c",
+    "#f6e8a6", "#cbb970",
 }
 HEX = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b")
 
@@ -253,14 +254,49 @@ class WebPaletteTests(unittest.TestCase):
         lum = [luminance(rgb(c)[:3]) for c in seq]
         self.assertEqual(lum, sorted(lum, reverse=True), "sequential stops must darken with the value")
         self.assertEqual(seq[-1], self.p["NAVY"])
+        hues = [colorsys.rgb_to_hls(*(v / 255 for v in rgb(c)[:3]))[0] * 360 for c in seq]
+        self.assertGreater(max(hues) - min(hues), 90, "sequential ramp must span multiple hues")
         land = rgb(self.p["MAP"]["landLight"])
         def over_land(c):
-            return [rgb(c)[k] * 0.6 + land[k] * 0.4 for k in range(3)]
+            return [rgb(c)[k] * 0.8 + land[k] * 0.2 for k in range(3)]
         def dist(a, b):
             return sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5
         self.assertGreater(dist(over_land(seq[0]), land[:3]), 12, "lowest stop vanishes into the land")
         self.assertGreater(dist(over_land(seq[0]), over_land(nd)), 20, "lowest stop looks like no data")
         self.assertLess(max(rgb(nd)[:3]) - min(rgb(nd)[:3]), 3, "no-data grey must stay neutral")
+
+    def test_oklab_ramp_interpolation_and_roundtrip(self):
+        script = """
+        import { parseHex, mix, rgbToOklab, oklabToRgb, rampColor, rampHexStops } from "./web/js/color.js";
+        import { LENS } from "./web/js/palette.js";
+        import { LENS_TINT } from "./web/js/world.js";
+        import { rampColor as advRamp } from "./web/js/ext/advisors/core/util.js";
+        const stops = [parseHex("#FDE725"), parseHex("#2B6A88")];
+        const midOk = rampColor(stops, 0.5);
+        const midSrgb = mix(stops[0], stops[1], 0.5);
+        const labA = rgbToOklab(stops[0]), labB = rgbToOklab(stops[1]);
+        const labOk = rgbToOklab(midOk), labSrgb = rgbToOklab(midSrgb);
+        const rt = [...LENS.sequential, ...LENS.diverging].map((h) => {
+          const c = parseHex(h);
+          const back = oklabToRgb(rgbToOklab(c));
+          return Math.max(...c.map((v, i) => Math.abs(v - back[i])));
+        });
+        console.log(JSON.stringify({
+          midOk, midSrgb, lMid: (labA[0] + labB[0]) / 2, lOk: labOk[0], lSrgb: labSrgb[0],
+          rt, hexStops: rampHexStops(LENS.sequential, 9), tint: LENS_TINT,
+          advMid: advRamp(["#FDE725", "#2B6A88"], 0.5),
+        }));
+        """
+        r = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, check=True)
+        d = json.loads(r.stdout)
+        self.assertEqual(d["tint"], 0.8)
+        self.assertLess(max(d["rt"]), 0.5)
+        self.assertAlmostEqual(d["lOk"], d["lMid"], places=4)
+        self.assertGreater(abs(d["lSrgb"] - d["lMid"]), 0.005)
+        self.assertEqual(d["advMid"], f"rgb({round(d['midOk'][0])},{round(d['midOk'][1])},{round(d['midOk'][2])})")
+        self.assertEqual(len(d["hexStops"]), 9)
+        self.assertEqual(d["hexStops"][0].upper(), self.p["LENS"]["sequential"][0].upper())
+        self.assertEqual(d["hexStops"][-1].upper(), self.p["LENS"]["sequential"][-1].upper())
 
     def test_panels_keep_clear_of_the_old_look(self):
         for rel in PANEL_FILES:

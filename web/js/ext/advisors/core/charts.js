@@ -1,5 +1,6 @@
 import { t } from "../../../i18n.js";
 import { esc, fin, clamp, scale, ticks, logTicks, rampColor } from "./util.js";
+import { rampHexStops } from "../../../color.js";
 import { SLATE_DEEP } from "../../../palette.js";
 
 function wire(root, find, { onHover, onClick }) {
@@ -228,7 +229,8 @@ export function smallMultiples(host, opts) {
 }
 
 export function rampLegend({ ramp, domain, fmt = String, label = "", log = false, mid = null }) {
-  const stops = ramp.map((c, i) => `${c} ${((i / (ramp.length - 1)) * 100).toFixed(1)}%`).join(",");
+  const sampled = rampHexStops(ramp);
+  const stops = sampled.map((c, i) => `${c} ${((i / (sampled.length - 1)) * 100).toFixed(1)}%`).join(",");
   const midTxt = mid != null ? `<span class="mid">${esc(fmt(mid))}</span>` : log ? `<span class="mid">${esc(fmt(Math.sqrt(domain[0] * domain[1])))}</span>` : "";
   return `<div class="adv-legend ramp">${label ? `<span class="t">${esc(label)}</span>` : ""}
     <span class="g" style="background:linear-gradient(90deg,${stops})"></span>

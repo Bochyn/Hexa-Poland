@@ -11,6 +11,7 @@ import { seatKind } from "../country.js";
 import { emitAction } from "./actions.js";
 import { countySlugs, slugify } from "../slug.js";
 import { NAVY, GROUND, WHITE, SLATE, SLATE_DEEP, SLATE_MID, SLATE_LIGHT, RED, rgba, lensRamp } from "../palette.js";
+import { rampHexStops } from "../color.js";
 import PL from "../i18n/share-pl.js";
 import EN from "../i18n/share-en.js";
 
@@ -118,7 +119,8 @@ export function composeImage(info, { height = IMG_H } = {}) {
   if (ramp?.length) {
     const rx = mx + 50, ry = cy + 4, rw = 330, rh = 12;
     const rg = ctx.createLinearGradient(rx, 0, rx + rw, 0);
-    ramp.forEach((c, i) => rg.addColorStop(i / (ramp.length - 1), c));
+    const stops = lens.format === "category" ? ramp : rampHexStops(ramp);
+    stops.forEach((c, i) => rg.addColorStop(i / (stops.length - 1), c));
     ctx.fillStyle = SLATE_LIGHT;
     ctx.fillRect(rx - 1, ry - 1, rw + 2, rh + 2);
     ctx.fillStyle = rg;

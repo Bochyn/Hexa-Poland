@@ -1,4 +1,5 @@
 import { LENS, RED, SLATE_LIGHT } from "../../../palette.js";
+import { rampColor as sampleRamp } from "../../../color.js";
 export { esc } from "../../../format.js";
 
 export const fin = Number.isFinite;
@@ -99,12 +100,19 @@ const hex2rgb = (h) => {
   const n = parseInt(x, 16);
   return [n >> 16, (n >> 8) & 255, n & 255];
 };
+const parsedRamps = new WeakMap();
+function parsedRamp(ramp) {
+  let stops = parsedRamps.get(ramp);
+  if (!stops) {
+    stops = ramp.map(hex2rgb);
+    parsedRamps.set(ramp, stops);
+  }
+  return stops;
+}
 export function rampColor(ramp, t) {
   if (!fin(t)) return LENS.noData;
-  t = clamp(t, 0, 1) * (ramp.length - 1);
-  const i = Math.min(ramp.length - 2, Math.floor(t)), f = t - i;
-  const a = hex2rgb(ramp[i]), b = hex2rgb(ramp[i + 1]);
-  return `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * f)).join(",")})`;
+  const c = sampleRamp(parsedRamp(ramp), clamp(t, 0, 1));
+  return `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
 }
 export function withAlpha(color, a) {
   if (color.startsWith("#")) return `rgba(${hex2rgb(color).join(",")},${a})`;

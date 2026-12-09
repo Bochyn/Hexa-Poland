@@ -182,7 +182,7 @@ export function terrainColors(w) {
 }
 
 const NO_DATA = parseHex(LENS.noData);
-export const LENS_TINT = 0.6;
+export const LENS_TINT = 0.8;
 const LENS_TINT_CATEGORY = 0.75;
 const DIM_RGB = [36, 42, 52];
 
