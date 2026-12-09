@@ -7,7 +7,7 @@ import SHARE_PL from "../i18n/share-pl.js";
 import SHARE_EN from "../i18n/share-en.js";
 import { tOr, dataText, isPln, signedPct, zl, yieldName, yieldDesc, yieldUnit, industryName } from "./tx.js";
 import { sourceHref, sourceLink, findSource, tSource } from "./sourceLink.js";
-import { parseHex, luminance } from "../color.js";
+import { parseHex, luminance, rampHexStops } from "../color.js";
 import { lensRamp } from "../palette.js";
 import { icon, glyph } from "./icon.js";
 import { emitAction } from "../app/actions.js";
@@ -172,7 +172,7 @@ export function buildPages(data) {
           <div class="lens-entry"><div class="le-ic">${glyph(l, 26)}</div><div>
           <h4>${esc(dataText(l, "name", `lens.${l.id}`))}</h4>
           <p>${esc(dataText(l, "description", `lens.${l.id}.desc`))}<br>
-          <i class="le-ramp" style="background:linear-gradient(90deg, ${(lensRamp(l) || []).map(esc).join(",")})"></i>
+          <i class="le-ramp" style="background:linear-gradient(90deg, ${((l.format === "category" ? lensRamp(l) : rampHexStops(lensRamp(l))) || []).map(esc).join(",")})"></i>
           <span class="muted">${esc(dataText(l, "unit", `lens.${l.id}.unit`))}${
             l.higher_is === "good" ? " · " + esc(t("lens.higherBetter")) : l.higher_is === "bad" ? " · " + esc(t("lens.higherWorse")) : ""}<br>
           ${esc(t("pedia.lenses.level"))}: ${esc(tOr(`lens.level.${l.level}`, l.level || "–"))} · ${esc(t("pedia.lenses.year"))}: ${esc(String(l.year ?? "–"))} ·
